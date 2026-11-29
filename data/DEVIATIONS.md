@@ -54,3 +54,18 @@ deviations list repeats every entry.
   value is labelled "earliest available, not real time", as the Rule treats values from before the first
   contemporaneous release. The latest vintage takes 3.1. `dates/vintage_needed.csv` and
   `dates/missing_releases.csv` record both values.
+
+## 5. Earliest vintage before 2010: a KAC3 vintage, not the 2005 experimental series
+
+- **Required.** For KAC3 values before the first contemporaneous release, "the earliest published vintage
+  we can find (for example the 2005 experimental back series), labelled 'earliest available, not real
+  time'."
+- **What happened.** The 2005 experimental series is not KAC3: its three-month growth rate measures AWE
+  including arrears and is not seasonally adjusted, while KAC3 is seasonally adjusted total pay excluding
+  arrears. We took instead each value's earliest vintage printed under CDID KAC3, which dates from 2010
+  (`compiled/kac3_pre2010_earliest.csv`). We did not compute a three-month rate from the experimental
+  seasonally adjusted levels, because the registration asks for a published vintage.
+- **Containment.** The 25 values affected (May–July 2001–2009 and the October–December and
+  September–November readings for 2001–2008) carry the label "earliest available, not real time". The
+  registration gave the 2005 series only as an example, and under either reading no pre-2010 value is real
+  time.

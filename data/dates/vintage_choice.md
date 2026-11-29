@@ -35,6 +35,13 @@ the 1993–2000 national-accounts stand-in, which keeps the vintage held at 87bb
   - 4 come from Table 15 of the January 2010 release, 1 from the February 2010 release and 1 from the
     September 2010 release.
 
+**What we did not use for the earliest vintage.** The registration offers "the 2005 experimental back
+series" as an example of an earliest vintage. We did not take it, because it is not KAC3: its three-month
+growth rate is of AWE including arrears, not seasonally adjusted (`data/CHECKS.md`). We also did not derive
+a three-month rate from the seasonally adjusted levels that the experimental supplementary tables printed
+from 2006. The registration asks for a published vintage, and a rate we computed would be a substitute.
+`data/DEVIATIONS.md` entry 5 records this reading.
+
 ## Missing releases
 
 `missing_releases.csv` lists the gaps the Rule asks for, substitute months included:

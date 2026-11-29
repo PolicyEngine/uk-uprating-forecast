@@ -97,8 +97,21 @@ def cpi_versions():
     return {k: sorted(v) for k, v in vals.items()}
 
 
+def check_needed(kac3, cpi):
+    """The needed set must cover what the registration names, whatever selections.csv says."""
+    years = lambda d, m: sorted(y for (y, mm) in d if mm == m)
+    assert years(kac3, 7) == list(range(2001, 2027)), 'May-July values must run 2001-2026'
+    assert set(range(2001, 2026)) <= set(years(kac3, 12)), 'December readings must cover z(2002) to z(2026)'
+    assert years(cpi, 9) == list(range(1989, 2027)), 'September CPI must run 1989-2026'
+    assert set(range(2002, 2027)) <= set(years(cpi, 1)), 'January CPI must cover z(2002) to z(2026)'
+    for r in csv.DictReader(open(os.path.join(D, 'selections.csv'))):
+        o, mk = int(r['origin']), zmonth(r['z_kac3_month'])
+        assert all((y, mk) in kac3 for y in range(2001, o)), f'origin {o}: z month missing from a history year'
+
+
 def main():
     kac3, cpi = needed()
+    check_needed(kac3, cpi)
     early = {(int(r['year']), int(r['month'])): r for r in read('ons_early_releases.csv')
              if r['series'] == 'KAC3' and r['status'] == 'first release'}
     arch = {(int(r['year']), int(r['month'])): r for r in read('ons_first_release.csv') if r['series'] == 'KAC3'}

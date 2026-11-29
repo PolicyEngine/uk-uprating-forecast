@@ -94,8 +94,17 @@ earlier). We searched:
   2007 to April 2010. They give seasonally adjusted AWE including bonuses and excluding arrears, but their
   growth sheet gives monthly year-on-year rates with no three-month average, and the April 2010 capture
   has dropped the seasonally adjusted tables;
+- ONS's two 2008 reconciliations of AWE with the Average Earnings Index (`Diff_AWEandAEI_inc_bonus.xls`,
+  `Diff_AWEandAEI_exc_bonus.xls`, June 2008 captures): annual growth rates of AWE including arrears, or
+  excluding both bonuses and arrears;
 - the Internet Archive's index of `statistics.gov.uk/downloads/theme_labour/` and `/pdfdir/` for 2005–2009,
-  for every file whose name contains "awe" or "earn".
+  for file names containing "awe" or "earn". We opened every such file except two. `earn1002.pdf` was first
+  captured in July 2003, before ONS first released AWE in 2005. `EmpofForeignWorkersEarningsNov08.pdf` is,
+  by its name, an article on foreign workers' earnings [not opened];
+- the 2010 captures of the labour market historical supplement (`theme_labour/LMS_FR_HS/`), where ONS moved
+  its seasonally adjusted AWE tables in March 2010. Only two of its tables were captured before 16 November
+  2010: table 4 (public and private sector employment) and table 8 (usual weekly hours). Both are employment
+  tables. Every other table was first captured on 16–18 November 2010, alongside `AWE_Historic.xls`.
 
 We did not search the October and November 2009 bulletins (not archived where we looked) or the monthly LFS
 datasets. Neither could hold the first release of a month the arms need: their newest months are August
@@ -107,6 +116,9 @@ For each of the 25 needed values before November 2009, the script takes the earl
 prints it under CDID KAC3. Table 15 of the January, February and September 2010 bulletins is read as text.
 The parser requires the CDID row to start KAB9 KAC2 KAC3 and every month row to carry one number per CDID.
 `AWE_Historic.xls` is read by the cell labelled KAC3. The script fails if any needed value has no source.
+`scripts/vintage_choice.py` also asserts that the needed set covers the May–July values for 2001–2026, the
+October–December readings for z(2002) to z(2026) and each origin's z month in every year of its history.
+Its May–July 2021 row reads 8.3, first released on 14 September 2021, as the registration quotes.
 
 ## CPI (D7G7): revisions and January release dates
 
