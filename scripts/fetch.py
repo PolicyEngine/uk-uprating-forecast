@@ -15,6 +15,33 @@ and retry (up to --max-wait-min), 20 stop.
 """
 import argparse, datetime, hashlib, json, os, subprocess, sys, time
 
+PUBLIC_LICENCE = {
+    'obr': 'Open Government Licence v3.0 (logos excluded)',
+    'hmt': 'Crown copyright; terms as stated on gov.uk and in each edition',
+    'boe-s3': 'Bank of England; terms at https://www.bankofengland.co.uk/legal',
+    'boe-s4': 'Bank of England; terms at https://www.bankofengland.co.uk/legal',
+    'boe-s5': 'Bank of England; terms at https://www.bankofengland.co.uk/legal',
+    'ons-early': 'Crown copyright; archived ONS page (Open Government Licence v3.0 assumed)',
+}
+PUBLIC_LICENCE_BY_ID = {
+    'fer-pkg-forecasts': 'MIT (repository LICENSE, Bank of England)',
+    'fer-pkg-outturns': 'MIT (repository LICENSE, Bank of England)',
+    'fanplot-cpiinternet-xls': 'third-party copy (CRAN package fanplot); the data are the Bank of England\'s',
+}
+
+
+def public_licence(item):
+    """A neutral licence string for the public provenance log; scout notes never reach it."""
+    if item['id'] in PUBLIC_LICENCE_BY_ID:
+        return PUBLIC_LICENCE_BY_ID[item['id']]
+    c = item['component']
+    if c in PUBLIC_LICENCE:
+        return PUBLIC_LICENCE[c]
+    if c.startswith('ons'):
+        return 'Open Government Licence v3.0'
+    return 'not stated'
+
+
 def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
@@ -92,7 +119,7 @@ def main():
             time.sleep(60 * 2 ** tries)
             tries += 1
         rec = {'id': it['id'], 'component': it['component'], 'url': it['url'], 'target': it['target'],
-               'licence': it.get('licence', 'not stated'), 'fetched_at': t, 'curl_rc': p.returncode,
+               'licence': public_licence(it), 'fetched_at': t, 'curl_rc': p.returncode,
                'retries': tries}
         if p.returncode == 0 and os.path.exists(part):
             os.replace(part, out)

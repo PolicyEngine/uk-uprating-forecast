@@ -4,3 +4,8 @@ __pycache__/
 data/raw/**/*.pdf
 data/raw/**/*.zip
 .hypothesis/
+# Large raw files stay out of git; data/provenance/fetch.jsonl records each one's URL, size and SHA-256,
+# and scripts/fetch.py refetches them.
+data/raw/ons-modern/lms-*/
+data/raw/ons-early/a01-*/
+data/raw/obr/obr-hist-db/
