@@ -57,16 +57,33 @@ def parse(text: str) -> Version:
                    released=_date(meta['Release date']), monthly=data)
 
 
-def first_releases(versions: list[Version]) -> dict:
-    """(year, month) -> (release date, value) for the earliest version carrying each month.
+def _prev(ym):
+    y, m = ym
+    return (y - 1, 12) if m == 1 else (y, m - 1)
 
-    Versions sharing a release date (a same-day correction) resolve to the later one in list order, so the
-    caller passes versions in archive order and the corrected same-day file wins."""
-    out = {}
-    for v in sorted(versions, key=lambda v: v.released):
+
+def first_releases(versions: list[Version]) -> dict:
+    """(year, month) -> (date, value, status) for the earliest archived version carrying each month.
+
+    status is 'first release' only when the archive documents it: the month is the newest month of the
+    version that first carries it, and the month before it already appears in an earlier version (so no
+    release is missing between them). Every other month gets 'earliest archived vintage': its first release
+    may sit in a release the archive lacks (the oldest version's history, or a gap such as the January and
+    February 2016 labour market releases), and the caller must splice it from another source or list it as
+    missing. Versions sharing a release date (a same-day correction) resolve to the later one in list order.
+    """
+    out, seen = {}, set()
+    by_date = sorted(versions, key=lambda v: v.released)
+    for i, v in enumerate(by_date):
+        newest = max(v.monthly) if v.monthly else None
+        earlier = seen
         for ym, x in v.monthly.items():
-            if ym not in out or out[ym][0] == v.released:
-                out[ym] = (v.released, x)
+            if ym in out and out[ym][0] != v.released:
+                continue
+            documented = ym == newest and _prev(ym) in earlier
+            out[ym] = (v.released, x, 'first release' if documented else 'earliest archived vintage')
+        if i + 1 == len(by_date) or by_date[i + 1].released != v.released:
+            seen = seen | set(out)
     return out
 
 
