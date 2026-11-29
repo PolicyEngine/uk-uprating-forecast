@@ -7,7 +7,12 @@ the date of the final pre-measures economy forecast; where the EFO states none, 
 the forecast; a CPI or labour-market outturn the foreword says the OBR added later sets that component's
 date. Status per origin: 'agreed' (A = B), 'settled' (a third reader decided from the text), or 'not stated'.
 
-Usage: build_info_dates.py RUN_DIR OUT_CSV
+A second reading (RUN2_DIR with C.json, D.json and settle.json covering some origins) replaces the first
+reading's date for the origins it covers. We wrote the second reading's prompt after seeing the first
+reading's results: both of its readers recorded "not stated" at five origins whose forewords describe the
+pre-measures rounds without that exact phrase. The table keeps both readings' dates side by side.
+
+Usage: build_info_dates.py RUN_DIR RUN2_DIR OUT_CSV
 """
 import csv, json, os, re, sys
 
@@ -44,8 +49,34 @@ def quote_for(x, date):
     return '', '', ''
 
 
-def main(run, out):
+def second(run2):
+    if not run2 or not os.path.isdir(run2):
+        return {}
+    c, d = load(run2, 'C.json'), load(run2, 'D.json')
+    s = load(run2, 'settle.json') or {'decisions': []}
+    out = {}
+    for x in (c or {}).get('units', []):
+        y = next((u for u in (d or {}).get('units', []) if u['unit'] == x['unit']), None)
+        dec = [z for z in s['decisions'] if z['unit'] == x['unit'] and z['field'] == 'final_pre_measures_economy_date']
+        if y and x['final_pre_measures_economy_date'] == y['final_pre_measures_economy_date']:
+            val, status = x['final_pre_measures_economy_date'], 'agreed (second reading)'
+        elif dec:
+            val, status = dec[0]['value'], 'settled (second reading)'
+        else:
+            val, status = None, 'unsettled (second reading)'
+        rnd = next((r for r in x['pre_measures_rounds'] if r['date'] == val), {})
+        lm = [z for z in x['cpi_or_labour_market_after'] + (y or {}).get('cpi_or_labour_market_after', [])
+              if z['included'] == 'added after']
+        out[x['unit']] = {'date': val, 'status': status, 'quote': rnd.get('quote', ''), 'file': rnd.get('file', ''),
+                          'line': rnd.get('line', ''), 'added_after': lm,
+                          'not_included': sorted({z['component'] for z in x['cpi_or_labour_market_after']
+                                                  if z['included'] == 'not included'})}
+    return out
+
+
+def main(run, run2, out):
     rows, problems = [], []
+    two = second(run2)
     for o in range(2010, 2023):
         u = f'o{o}'
         a, b, s = (load(os.path.join(run, u), n) for n in ('A.json', 'B.json', 'settle.json'))
@@ -69,9 +100,21 @@ def main(run, out):
         if adds:
             problems.append(f'{u}: CPI or labour-market additions need a component date: {adds}')
         q, f, ln = (dec['quote'], dec['file'], dec['line']) if dec else quote_for(a, date)
+        first_date, notes = date, ''
+        if u in two:
+            t = two[u]
+            if t['added_after']:
+                problems.append(f'{u}: second reading found CPI or labour-market data added after: {t["added_after"]}')
+            if t['date'] and DATE.match(t['date']):
+                if problems and problems[-1].startswith(f'{u}: no information date'):
+                    problems.pop()
+                date, basis, status = t['date'], 'final pre-measures economy forecast (second reading)', t['status']
+                q, f, ln = t['quote'], t['file'], t['line']
+            if t['not_included']:
+                notes = 'forecast closed before: ' + ', '.join(t['not_included']) + ' data (document states)'
         rows.append({'origin': o, 'information_date': date, 'basis': basis, 'double_entry': status,
-                     'cpi_date': date, 'earnings_date': date, 'quote': ' '.join(str(q).split()),
-                     'file': f, 'line': ln})
+                     'cpi_date': date, 'earnings_date': date, 'first_reading_date': first_date or 'not stated',
+                     'notes': notes, 'quote': ' '.join(str(q).split()), 'file': f, 'line': ln})
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, 'w', newline='') as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0]))
@@ -82,4 +125,4 @@ def main(run, out):
 
 
 if __name__ == '__main__':
-    sys.exit(main(*sys.argv[1:3]))
+    sys.exit(main(*sys.argv[1:4]))

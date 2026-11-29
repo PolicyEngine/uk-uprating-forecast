@@ -16,3 +16,29 @@ deviations list repeats every entry.
   the archive, and it was made read-only. The convention readers worked only from the Bank's curve
   documentation. The archive stays unopened until the convention is committed here, in a dated commit that
   precedes any read of it.
+
+## 2. Information dates: the second reading's prompt followed the first reading's results
+
+- **Required.** The information date rule (REGISTRATION.md, Data: Information date), read by blind double
+  extraction from each EFO's foreword.
+- **What happened.** In the first reading both readers recorded "not stated" for the final pre-measures
+  economy forecast at five origins (2010, 2014, 2016, 2021, 2022), whose forewords describe the
+  pre-measures rounds without that phrase. We then wrote a second prompt that asks for each pre-measures
+  round's date explicitly, and two new blind readers read those five forewords. They agree at all five.
+  At 2021 and 2022 the second reading moves the date earlier than the first reading's fallback (the date the
+  OBR finalised the forecast): 2021 from 26 to 8 February, 2022 from 18 March to 25 February. At 2014 and
+  2016 the date does not change.
+- **Containment.** `information_dates.csv` publishes both readings' dates side by side, with each date's
+  quoted sentence, file and line. The 2021 foreword states that the forecast closed before the fourth-quarter
+  labour market data came out, which agrees with 8 February. 2010's foreword gives no finalisation date: its
+  date is the publication date of the OBR's pre-Budget report, 14 June 2010. Every 2010 selection (S2, S3,
+  S4 and z) is the same for any date from 1 to 21 June 2010.
+
+## 3. S2 at origin 2020: the rule note was committed after a structural check
+
+- **Required.** Record which HM Treasury edition the rule admits before anyone reads a value.
+- **What happened.** We wrote `dates/s2_origin_2020.md` at 19:46:10Z on 29 November 2026 (file time), and
+  then fetched the August and December 2019 editions and converted them to text (19:46:43Z) to check whether
+  each carries a medium-term table. Both do. We committed the note after that check. Nobody read a value.
+- **Containment.** The note's reading (August 2019) stands as written. Its addendum records the check and
+  the alternative reading.
