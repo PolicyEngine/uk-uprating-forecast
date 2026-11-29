@@ -18,3 +18,12 @@ Recorded before anyone read a value from either 2019 edition below.
 - **Consequence.** The February 2020 edition's values, which we saw before registration (REGISTRATION.md
   item 11), do not enter S2 at any origin. At origin 2020, S2 covers only the horizons the August 2019
   table reaches.
+
+## Addendum: structural check (after the note was written)
+
+Both 2019 editions carry medium-term tables (Tables M1 to M3, text lines 41 to 44 of each). The December
+2019 edition is the first with medium-term tables after August [inferred: it took the slot of the
+November edition HM Treasury did not publish]. A reading in which "with medium-term tables" is the operative
+condition and the months only describe the usual schedule would select December 2019. The registered text
+lists the months, so August 2019 stays origin 2020's S2 edition. The data step transcribes December 2019's
+independent averages too, labelled as an unregistered alternative, so the paper can report the difference.
