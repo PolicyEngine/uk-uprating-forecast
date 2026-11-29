@@ -46,3 +46,19 @@ the selected curve dates the curve starts later still at four origins: 2.58 year
 That gives 24 primary cells, against the registration's 39 (h = 2 to 4 at 13 origins), which it marked
 "not checked: the curve's shortest maturity". The short-end and long-end sheets agree exactly at every
 maturity both print on the selected dates. The forward values stay outside this repository for now.
+
+## S4: AWE projections (`scripts/compile_s4_awe.py`)
+
+Two blind readers read the AWE row of each report's indicative projections table (Table 5.D or 5.E to 2019,
+Table 1.C from 2020) for the eight origins 2015 to 2022. They agree on every printed number the 16 cells use
+(the fourth quarters of t − 1 and t, h = 1 and 2), and differ only in how they wrote column headings. The
+tables define the AWE numbers as:
+
+| Report | Definition printed |
+|---|---|
+| February 2015 | "Four-quarter growth rate in Q4" (footnote h); no footnote names whole-economy total pay |
+| February 2016, 2017 | "Four-quarter growth in Q4 in whole-economy total pay" |
+| February 2018, 2019 | "Whole-economy total pay" (footnote g), under the table's row heading "Four-quarter growth rate in Q4" |
+| January 2020, February 2021, 2022 | "Four-quarter growth in whole-economy total pay in Q4. Growth rate since 2001 based on KAB9" |
+
+The values stay outside this repository for now.
