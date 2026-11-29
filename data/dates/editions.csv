@@ -53,3 +53,19 @@ S4,mpr-2020-11,2020-11-05,,Bank of England report page,
 S4,mpr-2021-02,2021-02-04,,Bank of England report page,
 S4,mpr-2021-11,2021-11-04,,Bank of England report page,
 S4,mpr-2022-02,2022-02-03,,Bank of England report page,
+S5,s5-2007:ir-2007-02,2007-02-14,,Inflation Report February 2007 (press notice date),the Agents' summary of February 2007 also prints the number (month only)
+S5,s5-2008:as-2008-02,2008-02-29,,Agents' summary February 2008,month only; latest possible day used
+S5,s5-2009:as-2009-02,2009-02-28,,Agents' summary February 2009,month only; latest possible day used
+S5,s5-2010:as-2010-02,2010-02-28,,Agents' summary February 2010,month only; latest possible day used
+S5,s5-2011:as-2011-02,2011-02-28,,Agents' summary February 2011,month only; latest possible day used
+S5,s5-2012:as-2012-02,2012-02-29,,Agents' summary February 2012,month only; latest possible day used
+S5,s5-2013:as-2013-02,2013-02-28,,Agents' summary February 2013,month only; latest possible day used
+S5,s5-2014:as-2014-02,2014-02-28,,Agents' summary February 2014,month only; latest possible day used
+S5,s5-2015:as-2015-02,2015-02-28,,Agents' summary February 2015,month only; latest possible day used
+S5,s5-2016:as-2016-02,2016-02-29,,Agents' summary February 2016 Update,month only; latest possible day used
+S5,s5-2017:as-2017-02,2017-02-08,,Agents' summary February 2017 Update,day from the February 2017 Inflation Report's footnote ('published on 8 February')
+S5,s5-2018:ir-2018-02,2018-02-08,,Inflation Report February 2018 (web page date),
+S5,s5-2019:ir-2019-02,2019-02-07,,Inflation Report February 2019 (web page date),
+S5,s5-2020:mpr-2020-01,2020-01-30,,Monetary Policy Report January 2020 (web page date),
+S5,s5-2021:mpr-2021-02,2021-02-04,,Monetary Policy Report February 2021,report date from the Bank's report page
+S5,s5-2022:mpr-2022-02,2022-02-03,,Monetary Policy Report February 2022,report date from the Bank's report page
