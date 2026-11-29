@@ -19,6 +19,8 @@ The readers also recorded these points:
 - **Forwards.** The published forwards are instantaneous. The grid runs monthly to five years and half-yearly beyond.
 - **Shortest maturity.** The documentation states no fixed shortest maturity. The data step will read it from the archive and list each origin's covered horizons in the signal-family commit, as the registration requires.
 - **Third-party credit.** The notes thank Bloomberg, the Gilt Edged Market Makers' Association, Reuters, Tradeweb and the UK Debt Management Office for access to underlying data. That is a data-access credit, not an ownership statement over the published curves. The ruling to fetch and use the Bank's data did not address it separately; it remains open.
+  *Added 29 November 2026, after the data step:* the project lead decided that the compiled forwards may be
+  published. [../SOURCES.md](../SOURCES.md) credits the curves' sources as each workbook states them.
 
 ## What the registration then requires
 

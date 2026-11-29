@@ -5,7 +5,7 @@ For origin o's report (dates/selections.csv) and target t = o + h, h = 1, 2: the
 fourth quarters of t - 1 and t (the table's year columns; its footnote defines them as four-quarter growth in
 Q4), converted from printed fractions to decimals, and their average. A cell is kept only where both
 readers agree on the printed string, or a settle decision gives it. Reads no outturn.
-Usage: compile_s4_awe.py RUN_DIR OUT_CSV
+Usage: compile_s4_awe.py RUN_DIR OUT_CSV   (this repository keeps OUT_CSV as data/compiled/s4_awe.csv)
 """
 import csv, json, os, sys
 

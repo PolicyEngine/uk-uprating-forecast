@@ -9,7 +9,8 @@ of the printed last decimal, and records any difference. Never reads a per-forec
 Each cell's 'rule' column says whether the S2 rule can select its edition: an edition dated in a month the
 rule does not list (data/dates/editions.csv, listed_month 'no'; December 2019) is an unregistered
 alternative, transcribed for the record only.
-Usage: compile_s2.py RUN DB_CSV OUT_CSV BATCH [BATCH ...]
+Usage: compile_s2.py RUN DB_CSV OUT_CSV BATCH [BATCH ...]   (this repository keeps OUT_CSV as
+data/compiled/s2_hmt_averages.csv; the editions and the database file stay outside it)
 """
 import csv, datetime as dt, json, os, sys
 

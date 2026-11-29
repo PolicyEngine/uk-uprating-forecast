@@ -22,22 +22,25 @@ and year, to within half a unit of the printed last decimal:
 - 10 cells are not in the database: the December 2019 edition's, because the database files no medium-term
   averages under December 2019.
 
-The transcribed values stay outside this repository for now.
+The transcribed values are in `compiled/s2_hmt_averages.csv`. Its `rule` column marks the December 2019
+edition's ten cells as an unregistered alternative, which the S2 rule cannot select.
 
 ## S4: CPI cells across copies of the Bank's workbook (`scripts/extract_s4_cpi.py`)
 
 All 26 cells (13 origins, h = 1 and 2) are present in the market-rate block's 'Market Mean' row. Each cell was
 compared across every copy of the workbook that includes its report (five copies for reports up to February
-2018, one for February 2022): no cell differs between copies. The values stay outside this repository for
-now.
+2018, one for February 2022): no cell differs between copies. The values are in `compiled/s4_cpi.csv`.
 
 ## S3: curve coverage (`scripts/compute_s3.py`, `dates/s3_coverage.csv`)
 
-The Bank's implied inflation curve starts at 25 months at best (the short-end sheet's first maturity), so no
-origin's curve reaches the start of an h = 2 forward, which begins about 1.8 years after the curve date. On
-the selected curve dates the curve starts later still at four origins: 2.58 years (2010, 2020), 2.75 years
-(2013), 2.5 years (2017) and 3.58 years (2019, the same on 28 to 31 January 2019). The primary forward
-(ending 1 December of the target year) exists at:
+The Bank's implied inflation curve starts at 25 months (2.08 years) at best, the short-end sheet's first
+maturity. No origin's curve therefore reaches the start of the primary h = 2 forward, which begins 1.5 to 1.8
+years after the curve date, or of the September sensitivity's, which begins 1.3 to 1.6 years after it. The
+May sensitivity's h = 2 forward begins 1.9 to 2.3 years after the curve date, and the curve covers it at 8
+origins: 2011, 2012, 2014, 2015, 2016, 2018, 2021 and 2022. On the selected curve dates the curve starts
+later still at five origins: 2.58 years (2010, 2020), 2.75 years (2013), 2.5 years (2017) and 3.58 years
+(2019, the same on 28 to 31 January 2019). The primary forward (ending 1 December of the target year) exists
+at:
 
 - h = 2: no origin;
 - h = 3: 11 origins (all but 2010 and 2019);
@@ -45,7 +48,7 @@ the selected curve dates the curve starts later still at four origins: 2.58 year
 
 That gives 24 primary cells, against the registration's 39 (h = 2 to 4 at 13 origins), which it marked
 "not checked: the curve's shortest maturity". The short-end and long-end sheets agree exactly at every
-maturity both print on the selected dates. The forward values stay outside this repository for now.
+maturity both print on the selected dates. The forwards, before the wedge, are in `compiled/s3_forwards.csv`.
 
 ## S4: AWE projections (`scripts/compile_s4_awe.py`)
 
@@ -61,7 +64,7 @@ tables define the AWE numbers as:
 | February 2018, 2019 | "Whole-economy total pay" (footnote g), under the table's row heading "Four-quarter growth rate in Q4" |
 | January 2020, February 2021, 2022 | "Four-quarter growth in whole-economy total pay in Q4. Growth rate since 2001 based on KAB9" |
 
-The values stay outside this repository for now.
+The values are in `compiled/s4_awe.csv`.
 
 ## Early KAC3 first releases, 2010–2015 (`scripts/compile_ons_early.py`, `scripts/check_earn01.py`)
 
@@ -136,5 +139,4 @@ precedes its origin's information date, so z reads January CPI at origins 2010�
 `compiled/s3_wedge.csv` gives each origin's wedge: the mean of (CZBH − D7G7) over the Septembers o − 10 to
 o − 1, and, as the registered sensitivity, over 2011 to o − 1 at origins 2012–2022. Every September it uses
 (2000–2021) takes one value in all archived versions of both series, so the as-published and latest
-vintages give the same wedge; the script fails otherwise. The wedge uses ONS series only, so it is public;
-the forwards it is subtracted from stay outside the repository.
+vintages give the same wedge; the script fails otherwise.

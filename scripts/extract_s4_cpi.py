@@ -4,7 +4,8 @@
 For each origin's report (dates/selections.csv), take the market-rate block's 'Market Mean' row (or
 'Market Mode' if the mean cell is blank) at the third quarter of t = o + 1 and o + 2, from the earliest
 workbook copy that includes the report, and compare that row's cells in every copy that includes it.
-Usage: extract_s4_cpi.py UNZIPPED_DIR OUT_CSV   (the Bank's files stay outside this repository)
+Usage: extract_s4_cpi.py UNZIPPED_DIR OUT_CSV   (the Bank's files stay outside this repository; OUT_CSV is
+data/compiled/s4_cpi.csv)
 It reads no outturn and compares nothing with one.
 """
 import csv, glob, os, sys
@@ -22,14 +23,22 @@ def blocks(path):
     rows = list(ws.iter_rows(values_only=True))
     head = next(r for r in rows if r and r[0] in ('IR Date', 'Report Date'))
     cols = {i: str(h) for i, h in enumerate(head) if isinstance(h, str) and 'Q' in h}
+    body = rows[rows.index(head) + 1:]
     out, year, key = {}, None, None
-    for r in rows[rows.index(head) + 1:]:
+    for n, r in enumerate(body):
         if isinstance(r[0], int):
             year = r[0]
         if isinstance(r[1], str) and r[1] in MONTHS:
             key = (year, r[1])
-        if key and isinstance(r[3], str):
-            out.setdefault(key, {})[r[3].strip()] = {cols[i]: r[i] for i in cols}
+        k = key
+        # A block's 'Mode' or 'Market Mode' row sits one row above the row naming its report, so it
+        # belongs to the report on the next row when that row names one.
+        nxt = body[n + 1] if n + 1 < len(body) else None
+        if (isinstance(r[3], str) and r[3].strip() in ('Mode', 'Market Mode') and nxt
+                and isinstance(nxt[1], str) and nxt[1] in MONTHS):
+            k = (nxt[0] if isinstance(nxt[0], int) else year, nxt[1])
+        if k and isinstance(r[3], str):
+            out.setdefault(k, {})[r[3].strip()] = {cols[i]: r[i] for i in cols}
     return out
 
 

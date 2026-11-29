@@ -5,7 +5,7 @@ Reads the Bank's daily implied inflation workbooks (sheets '1. fwds, short end' 
 unpacked outside this repository, and dates/selections.csv. For each origin and h = 2..4 it writes the
 primary forward (ending 1 December of the target year) and the two sensitivities (ending 1 May of the next
 year; ending 1 September of the target year), before the wedge. It reads no outturn.
-Usage: compute_s3.py UNZIPPED_DIR OUT_CSV
+Usage: compute_s3.py UNZIPPED_DIR OUT_CSV   (this repository keeps OUT_CSV as data/compiled/s3_forwards.csv)
 """
 import csv, datetime as dt, glob, math, os, sys
 import openpyxl
