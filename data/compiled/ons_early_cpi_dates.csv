@@ -1,0 +1,7 @@
+release,series,year,month,release_date,file,line,quote,reading
+January 2010 CPI,D7G7,2010,1,2010-02-16,data/raw/ons-early/cpi-jan2010-release/index.html,211,Released: 16 February 2010,one machine reading (regular expression)
+January 2011 CPI,D7G7,2011,1,2011-02-15,data/raw/ons-early/cpi-jan2011-release/index.html,211,Released: 15 February 2011,one machine reading (regular expression)
+January 2012 CPI,D7G7,2012,1,2012-02-14,data/raw/ons-early/cpi-jan2012-release/index.html,211,Released: 14 February 2012,one machine reading (regular expression)
+January 2013 CPI,D7G7,2013,1,2013-02-12,data/raw/ons-early/cpi-jan2013-release/index.html,259,Released: 12 February 2013,one machine reading (regular expression)
+January 2014 CPI,D7G7,2014,1,2014-02-18,data/raw/ons-early/cpi-jan2014-release/index.html,214,Released: 18 February 2014,one machine reading (regular expression)
+January 2015 CPI,D7G7,2015,1,2015-02-17,data/raw/ons-early/cpi-jan2015-release/index.html,214,Released: 17 February 2015,one machine reading (regular expression)
