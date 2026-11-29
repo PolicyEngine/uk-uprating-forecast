@@ -30,3 +30,19 @@ All 26 cells (13 origins, h = 1 and 2) are present in the market-rate block's 'M
 compared across every copy of the workbook that includes its report (five copies for reports up to February
 2018, one for February 2022): no cell differs between copies. The values stay outside this repository for
 now.
+
+## S3: curve coverage (`scripts/compute_s3.py`, `dates/s3_coverage.csv`)
+
+The Bank's implied inflation curve starts at 25 months at best (the short-end sheet's first maturity), so no
+origin's curve reaches the start of an h = 2 forward, which begins about 1.8 years after the curve date. On
+the selected curve dates the curve starts later still at four origins: 2.58 years (2010, 2020), 2.75 years
+(2013), 2.5 years (2017) and 3.58 years (2019, the same on 28 to 31 January 2019). The primary forward
+(ending 1 December of the target year) exists at:
+
+- h = 2: no origin;
+- h = 3: 11 origins (all but 2010 and 2019);
+- h = 4: all 13 origins.
+
+That gives 24 primary cells, against the registration's 39 (h = 2 to 4 at 13 origins), which it marked
+"not checked: the curve's shortest maturity". The short-end and long-end sheets agree exactly at every
+maturity both print on the selected dates. The forward values stay outside this repository for now.
