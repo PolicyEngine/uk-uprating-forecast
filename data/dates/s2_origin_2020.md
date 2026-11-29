@@ -27,3 +27,6 @@ November edition HM Treasury did not publish]. A reading in which "with medium-t
 condition and the months only describe the usual schedule would select December 2019. The registered text
 lists the months, so August 2019 stays origin 2020's S2 edition. The data step transcribes December 2019's
 independent averages too, labelled as an unregistered alternative, so the paper can report the difference.
+
+HM Treasury's own database of average forecasts files no medium-term averages under December 2019: its
+2019 medium-term entries are February, May and August only (`../CHECKS.md`). That matches the listed months.
