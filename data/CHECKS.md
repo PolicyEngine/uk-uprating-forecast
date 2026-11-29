@@ -130,3 +130,11 @@ Across the 132 archived D7G7 versions, no month from 1997 on takes more than one
 ONS released the January CPI figures for 2010–2015 between 12 and 18 February of each year
 (`compiled/ons_early_cpi_dates.csv`, one machine reading of each release page's "Released:" line). Each date
 precedes its origin's information date, so z reads January CPI at origins 2010–2015.
+
+## S3: the RPI–CPI wedge (`scripts/compute_s3_wedge.py`)
+
+`compiled/s3_wedge.csv` gives each origin's wedge: the mean of (CZBH − D7G7) over the Septembers o − 10 to
+o − 1, and, as the registered sensitivity, over 2011 to o − 1 at origins 2012–2022. Every September it uses
+(2000–2021) takes one value in all archived versions of both series, so the as-published and latest
+vintages give the same wedge; the script fails otherwise. The wedge uses ONS series only, so it is public;
+the forwards it is subtracted from stay outside the repository.

@@ -6,6 +6,9 @@ Reads RUN/<batch>/{A,B,settle}.json for the batches given; keeps a cell only whe
 Then compares each cell with the 'Independent' row of HM Treasury's database of average forecasts (DB_CSV,
 variables 'CPI (annual)' and 'Average earnings (annual)', same edition month and year) to within half a unit
 of the printed last decimal, and records any difference. Never reads a per-forecaster row; reads no outturn.
+Each cell's 'rule' column says whether the S2 rule can select its edition: an edition dated in a month the
+rule does not list (data/dates/editions.csv, listed_month 'no'; December 2019) is an unregistered
+alternative, transcribed for the record only.
 Usage: compile_s2.py RUN DB_CSV OUT_CSV BATCH [BATCH ...]
 """
 import csv, datetime as dt, json, os, sys
@@ -28,6 +31,12 @@ def main(run, db, out, *batches):
                         sys.exit(f'{k} {var} {yr}: A={ya.get(yr)} B={yb.get(yr)} unsettled')
                     cells.append({'edition': k, 'variable': var, 'year': int(yr), 'value': ya[yr], 'table': x['table'],
                                   'definition': x['definition'], 'line': x['line']})
+    eds = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'data', 'dates', 'editions.csv')
+    listed = {e['key']: e['listed_month'] for e in csv.DictReader(open(eds)) if e['signal'] == 'S2'}
+    for c in cells:
+        if c['edition'] not in listed:
+            sys.exit(f"{c['edition']}: not in editions.csv")
+        c['rule'] = 'registered' if listed[c['edition']] == 'yes' else 'unregistered alternative (month not listed)'
     ref = {}
     for r in csv.DictReader(open(db, encoding='latin-1')):
         if r['forecaster'] != 'Independent' or r['variable'] not in ('CPI (annual)', 'Average earnings (annual)'):
