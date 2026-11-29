@@ -9,7 +9,8 @@ FETCH.json is a list of objects: {"id", "component", "url", "target": "public"|"
 "expected_bytes" (or null), "max_bytes" (optional cap)}. Each file lands in its own new, empty directory
 <root>/<component>/<id>/. Public provenance records every file (public and private) by URL, time, size and
 SHA-256; a private file's local path goes only to the private provenance log. The script never opens or
-executes what it downloads. If --gate is given, it runs the gate before each file: exit 0 go, 10 wait 60 s
+executes what it downloads. Each file downloads to <name>.part and is renamed only after
+curl succeeds, so an interrupted run leaves no partial file for a rerun to skip. If --gate is given, it runs the gate before each file: exit 0 go, 10 wait 60 s
 and retry (up to --max-wait-min), 20 stop.
 """
 import argparse, datetime, hashlib, json, os, subprocess, sys, time
@@ -17,12 +18,13 @@ import argparse, datetime, hashlib, json, os, subprocess, sys, time
 def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
-def gate(cmd, add_mb, who, max_wait_min):
+def gate(cmd, add_mb, who, max_wait_min, line=None, peak_gb=None):
     if not cmd:
         return True
+    extra = (['--line', line] if line else []) + (['--peak-gb', str(peak_gb)] if peak_gb else [])
     waited = 0
     while True:
-        rc = subprocess.run([sys.executable, '-I', cmd, '--add-mb', f'{add_mb:.1f}', '--who', who]).returncode
+        rc = subprocess.run([sys.executable, '-I', cmd, '--add-mb', f'{add_mb:.1f}', '--who', who] + extra).returncode
         if rc == 0:
             return True
         if rc == 20 or waited >= max_wait_min:
@@ -47,6 +49,10 @@ def main():
     ap.add_argument('--gate')
     ap.add_argument('--max-wait-min', type=int, default=30)
     ap.add_argument('--only', nargs='*')
+    ap.add_argument('--sleep', type=float, default=0.0)
+    ap.add_argument('--gate-line', choices=['small', 'full'])
+    ap.add_argument('--gate-peak-gb', type=float)
+    ap.add_argument('--retries', type=int, default=4, help='extra tries after HTTP 429/5xx, backing off 60, 120, 240 s ...')
     a = ap.parse_args()
     items = json.load(open(a.manifest))
     if a.only:
@@ -56,31 +62,48 @@ def main():
     for it in items:
         root = a.public_root if it['target'] == 'public' else a.private_root
         d = os.path.join(root, it['component'], it['id'])
+        if os.path.isdir(d):
+            for f in os.listdir(d):
+                if f.endswith('.part'):
+                    os.remove(os.path.join(d, f))  # an interrupted download; fetch again
         if os.path.exists(d) and os.listdir(d):
             print(f"skip {it['id']}: {d} already holds files")
             continue
         exp = it.get('expected_bytes') or 10_000_000
         cap = it.get('max_bytes') or max(int(exp * 1.5), 2_000_000)
-        if not gate(a.gate, cap / 1e6, f"fetch:{it['id']}", a.max_wait_min):
+        if not gate(a.gate, cap / 1e6, f"fetch:{it['id']}", a.max_wait_min, a.gate_line, a.gate_peak_gb):
             print(f"HELD at {it['id']}: gate refused; stopping"); break
         os.makedirs(d, exist_ok=True)
-        name = os.path.basename(it['url'].split('?')[0].rstrip('/')) or 'index.html'
+        name = it.get('filename') or os.path.basename(it['url'].split('?')[0].rstrip('/')) or 'index.html'
         out = os.path.join(d, name)
-        t = now()
-        p = subprocess.run(['curl', '-fsSL', '--max-time', '300', '--max-filesize', str(cap), '-o', out,
-                            '-w', '%{http_code} %{url_effective} %{content_type}', it['url']],
-                           capture_output=True, text=True)
+        part = out + '.part'
+        tries = 0
+        while True:
+            t = now()
+            p = subprocess.run(['curl', '-fsSL', '--max-time', '300', '--max-filesize', str(cap), '-o', part,
+                                '-w', '%{http_code} %{url_effective} %{content_type}', it['url']],
+                               capture_output=True, text=True)
+            code = (p.stdout.split(' ', 1) + [''])[0]
+            if p.returncode == 0 or tries >= a.retries or not (code == '429' or code.startswith('5')
+                                                              or p.returncode in (7, 28, 35, 52, 56)):
+                break
+            if os.path.exists(part):
+                os.remove(part)
+            time.sleep(60 * 2 ** tries)
+            tries += 1
         rec = {'id': it['id'], 'component': it['component'], 'url': it['url'], 'target': it['target'],
-               'licence': it.get('licence', 'not stated'), 'fetched_at': t, 'curl_rc': p.returncode}
-        if p.returncode == 0 and os.path.exists(out):
+               'licence': it.get('licence', 'not stated'), 'fetched_at': t, 'curl_rc': p.returncode,
+               'retries': tries}
+        if p.returncode == 0 and os.path.exists(part):
+            os.replace(part, out)
             code, eff, ctype = (p.stdout.split(' ', 2) + ['', '', ''])[:3]
             rec.update({'http_status': code, 'final_url': eff, 'content_type': ctype,
                         'bytes': os.path.getsize(out), 'sha256': sha256(out), 'file': name})
             done += 1
         else:
-            rec['error'] = (p.stderr or p.stdout).strip()[:300]
-            if os.path.exists(out):
-                os.remove(out)
+            rec['error'] = ((p.stderr or '').strip() + ' ' + (p.stdout or '').strip()).strip()[:300]
+            if os.path.exists(part):
+                os.remove(part)
         with open(a.provenance, 'a') as f:
             f.write(json.dumps(rec) + '\n')
         if a.private_provenance and it['target'] == 'private':
@@ -88,6 +111,8 @@ def main():
             with open(a.private_provenance, 'a') as f:
                 f.write(json.dumps({**rec, 'local_path': out}) + '\n')
         print(json.dumps({k: rec.get(k) for k in ('id', 'http_status', 'bytes', 'sha256', 'error')}))
+        if a.sleep:
+            time.sleep(a.sleep)
     print(f'fetched {done} file(s)')
 
 if __name__ == '__main__':
