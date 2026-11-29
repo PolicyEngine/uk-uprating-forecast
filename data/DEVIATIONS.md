@@ -42,3 +42,15 @@ deviations list repeats every entry.
   each carries a medium-term table. Both do. We committed the note after that check. Nobody read a value.
 - **Containment.** The note's reading (August 2019) stands as written. Its addendum records the check and
   the alternative reading.
+
+## 4. CPI: ONS did revise some pre-1997 values
+
+- **Required.** The vintage section: "September CPI needs no change [inferred: ONS does not revise CPI]."
+- **What happened.** The inference fails for ten monthly rates from 1991 to 1996, which ONS revised in its
+  19 December 2018 release (D7G7 version 38). One of them, September 1993, enters the arms' histories: it
+  reads 3.0 in versions 1–37 and 3.1 from version 38. No month from 1997 on differs across the 132 archived
+  versions.
+- **Containment.** The as-published series takes each value's earliest archived version, here 3.0. That
+  value is labelled "earliest available, not real time", as the Rule treats values from before the first
+  contemporaneous release. The latest vintage takes 3.1. `dates/vintage_needed.csv` and
+  `dates/missing_releases.csv` record both values.

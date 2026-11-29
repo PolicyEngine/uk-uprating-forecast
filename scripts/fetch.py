@@ -31,7 +31,7 @@ PUBLIC_LICENCE_BY_ID = {
 
 
 def public_licence(item):
-    """A neutral licence string for the public provenance log; scout notes never reach it."""
+    """A neutral licence string for the public provenance log; manifest notes never reach it."""
     if item['id'] in PUBLIC_LICENCE_BY_ID:
         return PUBLIC_LICENCE_BY_ID[item['id']]
     c = item['component']
@@ -45,10 +45,11 @@ def public_licence(item):
 def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 
-def gate(cmd, add_mb, who, max_wait_min, line=None, peak_gb=None):
+def gate(cmd, add_mb, who, max_wait_min, line=None, peak_gb=None, budget_mb=None):
     if not cmd:
         return True
-    extra = (['--line', line] if line else []) + (['--peak-gb', str(peak_gb)] if peak_gb else [])
+    extra = ((['--line', line] if line else []) + (['--peak-gb', str(peak_gb)] if peak_gb else [])
+             + (['--budget-mb', str(budget_mb)] if budget_mb else []))
     waited = 0
     while True:
         rc = subprocess.run([sys.executable, '-I', cmd, '--add-mb', f'{add_mb:.1f}', '--who', who] + extra).returncode
@@ -79,6 +80,7 @@ def main():
     ap.add_argument('--sleep', type=float, default=0.0)
     ap.add_argument('--gate-line', choices=['small', 'full'])
     ap.add_argument('--gate-peak-gb', type=float)
+    ap.add_argument('--gate-budget-mb', type=float, help="the gate's cap on the data roots' total size")
     ap.add_argument('--retries', type=int, default=4, help='extra tries after HTTP 429/5xx, backing off 60, 120, 240 s ...')
     a = ap.parse_args()
     items = json.load(open(a.manifest))
@@ -98,7 +100,8 @@ def main():
             continue
         exp = it.get('expected_bytes') or 10_000_000
         cap = it.get('max_bytes') or max(int(exp * 1.5), 2_000_000)
-        if not gate(a.gate, cap / 1e6, f"fetch:{it['id']}", a.max_wait_min, a.gate_line, a.gate_peak_gb):
+        if not gate(a.gate, cap / 1e6, f"fetch:{it['id']}", a.max_wait_min, a.gate_line, a.gate_peak_gb,
+                    a.gate_budget_mb):
             print(f"HELD at {it['id']}: gate refused; stopping"); break
         os.makedirs(d, exist_ok=True)
         name = it.get('filename') or os.path.basename(it['url'].split('?')[0].rstrip('/')) or 'index.html'

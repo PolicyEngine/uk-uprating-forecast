@@ -62,3 +62,59 @@ tables define the AWE numbers as:
 | January 2020, February 2021, 2022 | "Four-quarter growth in whole-economy total pay in Q4. Growth rate since 2001 based on KAB9" |
 
 The values stay outside this repository for now.
+
+## Early KAC3 first releases, 2010–2015 (`scripts/compile_ons_early.py`, `scripts/check_earn01.py`)
+
+ONS's KAC3 version archive starts with the October 2015 release. For the 18 January, February and September
+labour market releases of 2010 to 2015, two blind readers read every document on disk (bulletin HTML or PDF,
+EARN01 and A01 tables where archived). They agree on all 18 newest-period values. Five differed only as
+strings ("1.4" against "1.4 per cent"), which a third reader settled. The January 2012–2015 bulletins print
+the three-month figure in prose with no CDID. `check_earn01.py` reads each of those releases' own EARN01
+table (Internet Archive copies of the release-dated URLs), finds the column labelled KAC3 and confirms that
+its newest month is November of the year before and that its value equals the bulletin's, at all four.
+
+The February 2010 bulletin carries a correction notice dated 18 February 2010. It corrects one figure on
+page 2 ("7.67 million" to "7.69 million"), not an earnings figure, so the December 2009 reading stands as
+the 17 February 2010 first release.
+
+## The first release to carry KAC3
+
+Both readers of the 2005–2009 documents found no release before 20 January 2010 that prints KAC3 or its
+definition (seasonally adjusted, whole-economy total pay excluding arrears, three-month average on a year
+earlier). We searched:
+
+- the February and September labour market bulletins of 2005–2009, and ONS's September and December 2009
+  earnings pages: they print only the Average Earnings Index;
+- the experimental AWE tables (`AWE_Tables_Updated.xls`) in all nine Internet Archive captures from August
+  2005 to September 2009. Their three-month growth sheet measures AWE including bonuses and arrears (the
+  level sheets show arrears as an "of which" column). No capture calls it seasonally adjusted, and the
+  September 2009 capture titles it "Growth rates 3-month average (not seasonally adjusted)". The August 2005
+  technical article says AWE was not then seasonally adjusted;
+- the experimental supplementary tables (`AWE_Supplementary_tables.xls`) in all nine captures from January
+  2007 to April 2010. They give seasonally adjusted AWE including bonuses and excluding arrears, but their
+  growth sheet gives monthly year-on-year rates with no three-month average, and the April 2010 capture
+  has dropped the seasonally adjusted tables;
+- the Internet Archive's index of `statistics.gov.uk/downloads/theme_labour/` and `/pdfdir/` for 2005–2009,
+  for every file whose name contains "awe" or "earn".
+
+We did not search the October and November 2009 bulletins (not archived where we looked) or the monthly LFS
+datasets. Neither could hold the first release of a month the arms need: their newest months are August
+and September 2009. The finding is "none found in these sources", not "none exists".
+
+## Pre-2010 earliest vintage (`scripts/compile_kac3_pre2010.py`)
+
+For each of the 25 needed values before November 2009, the script takes the earliest document on disk that
+prints it under CDID KAC3. Table 15 of the January, February and September 2010 bulletins is read as text.
+The parser requires the CDID row to start KAB9 KAC2 KAC3 and every month row to carry one number per CDID.
+`AWE_Historic.xls` is read by the cell labelled KAC3. The script fails if any needed value has no source.
+
+## CPI (D7G7): revisions and January release dates
+
+Across the 132 archived D7G7 versions, no month from 1997 on takes more than one value. Version 38
+(19 December 2018) revised ten monthly rates from 1991 to 1996. Of the months the arms need
+(`dates/vintage_needed.csv`), only September 1993 is among them: 3.0 in versions 1–37, 3.1 from version 38
+(`DEVIATIONS.md` entry 4). CZBH (RPI) takes one value per month in every version.
+
+ONS released the January CPI figures for 2010–2015 between 12 and 18 February of each year
+(`compiled/ons_early_cpi_dates.csv`, one machine reading of each release page's "Released:" line). Each date
+precedes its origin's information date, so z reads January CPI at origins 2010–2015.
