@@ -83,7 +83,12 @@ requires before S5 is tested.
 Three values carry notes in `compiled/s5_agents.csv`. The February 2009 summary restates the 2008 survey
 as 3.5%, against the 3.3% the February 2008 summary printed; the table keeps 3.3%, as first published.
 The 2009 figure excludes respondents unsure of their settlement, and the 2011 figure is the Agents' own
-estimate from answers given in ranges. No document states whether the averages are employment-weighted.
+estimate from answers given in ranges. The basis changes over the series, as printed. The 2007 and
+2008 documents state no sector coverage (2008's survey covers firms "broadly representative of the
+structure of the economy"), the 2009–2019 documents describe a survey of private sector firms, and the
+2020–2022 documents state no sector coverage. The averages for 2009–2011 and 2014–2020 are stated to be
+weighted by employment, from 2016 also re-weighted by sector; the 2007, 2008, 2012, 2013, 2021 and 2022
+documents state no weighting for the average.
 
 ## Early KAC3 first releases, 2010–2015 (`scripts/compile_ons_early.py`, `scripts/check_earn01.py`)
 
