@@ -1,0 +1,206 @@
+edition,variable,year,value,table,definition,line,rule,database,database_check
+hmt-2010-02,cpi,2010,2.4,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1907,registered,2.396672462,same
+hmt-2010-02,cpi,2011,1.6,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1907,registered,1.567539928,same
+hmt-2010-02,cpi,2012,1.9,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1907,registered,1.881923321,same
+hmt-2010-02,cpi,2013,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1907,registered,2.140539139,same
+hmt-2010-02,cpi,2014,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1907,registered,2.161891576,same
+hmt-2010-05,cpi,2010,2.5,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1455,registered,2.548978576,same
+hmt-2010-05,cpi,2011,1.7,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1455,registered,1.743032295,same
+hmt-2010-05,cpi,2012,1.9,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1455,registered,1.891502103,same
+hmt-2010-05,cpi,2013,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1455,registered,2.205742045,same
+hmt-2010-05,cpi,2014,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1455,registered,2.199931862,same
+hmt-2010-11,cpi,2010,3.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1466,registered,3.155639392,same
+hmt-2010-11,cpi,2011,2.7,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1466,registered,2.748406734,same
+hmt-2010-11,cpi,2012,1.8,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1466,registered,1.778623276,same
+hmt-2010-11,cpi,2013,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1466,registered,2.034971271,same
+hmt-2010-11,cpi,2014,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1466,registered,2.153281672,same
+hmt-2011-02,cpi,2011,3.3,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1924,registered,3.317263805,same
+hmt-2011-02,cpi,2012,1.8,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1924,registered,1.848038352,same
+hmt-2011-02,cpi,2013,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1924,registered,1.985051065,same
+hmt-2011-02,cpi,2014,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1924,registered,1.98160714,same
+hmt-2011-02,cpi,2015,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1924,registered,2.037497327,same
+hmt-2011-11,cpi,2011,4.4,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1398,registered,4.449485177,same
+hmt-2011-11,cpi,2012,2.6,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1398,registered,2.618382767,same
+hmt-2011-11,cpi,2013,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1398,registered,2.0140675,same
+hmt-2011-11,cpi,2014,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1398,registered,2.157960471,same
+hmt-2011-11,cpi,2015,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1398,registered,2.2031602,same
+hmt-2012-02,cpi,2012,3.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1880,registered,3.190559091,same
+hmt-2012-02,cpi,2013,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1880,registered,2.121647614,same
+hmt-2012-02,cpi,2014,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1880,registered,2.114063478,same
+hmt-2012-02,cpi,2015,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1880,registered,2.212429406,same
+hmt-2012-02,cpi,2016,2.3,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1880,registered,2.275914748,same
+hmt-2012-11,cpi,2012,2.7,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1463,registered,2.690255861,same
+hmt-2012-11,cpi,2013,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1463,registered,2.203274428,same
+hmt-2012-11,cpi,2014,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1463,registered,2.033970934,same
+hmt-2012-11,cpi,2015,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1463,registered,2.124622247,same
+hmt-2012-11,cpi,2016,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1463,registered,2.155327124,same
+hmt-2013-02,cpi,2013,2.5,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1849,registered,2.472790549,same
+hmt-2013-02,cpi,2014,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1849,registered,2.202781667,same
+hmt-2013-02,cpi,2015,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1849,registered,2.164708294,same
+hmt-2013-02,cpi,2016,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1849,registered,2.111184407,same
+hmt-2013-02,cpi,2017,2.3,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1849,registered,2.316446316,same
+hmt-2013-11,cpi,2013,2.6,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1468,registered,2.643255036,same
+hmt-2013-11,cpi,2014,2.4,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1468,registered,2.419654541,same
+hmt-2013-11,cpi,2015,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1468,registered,2.188187545,same
+hmt-2013-11,cpi,2016,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1468,registered,2.135363815,same
+hmt-2013-11,cpi,2017,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1468,registered,2.139778116,same
+hmt-2014-02,cpi,2014,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1915,registered,2.091911892,same
+hmt-2014-02,cpi,2015,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1915,registered,2.030619476,same
+hmt-2014-02,cpi,2016,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1915,registered,2.079800604,same
+hmt-2014-02,cpi,2017,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1915,registered,2.111296994,same
+hmt-2014-02,cpi,2018,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1915,registered,2.151184281,same
+hmt-2014-11,cpi,2014,1.6,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1358,registered,1.606375312,same
+hmt-2014-11,cpi,2015,1.6,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1358,registered,1.554618688,same
+hmt-2014-11,cpi,2016,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1358,registered,1.974191696,same
+hmt-2014-11,cpi,2017,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1358,registered,2.085786139,same
+hmt-2014-11,cpi,2018,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1358,registered,2.105033404,same
+hmt-2015-02,cpi,2015,0.5,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1763,registered,0.491892059,same
+hmt-2015-02,cpi,2016,1.7,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1763,registered,1.677137899,same
+hmt-2015-02,cpi,2017,1.9,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1763,registered,1.918926456,same
+hmt-2015-02,cpi,2018,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1763,registered,1.980116496,same
+hmt-2015-02,cpi,2019,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1763,registered,1.961797089,same
+hmt-2015-11,cpi,2015,0.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1429,registered,0.126063898,same
+hmt-2015-11,cpi,2016,1.3,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1429,registered,1.306999167,same
+hmt-2015-11,cpi,2017,1.9,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1429,registered,1.922415968,same
+hmt-2015-11,cpi,2018,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1429,registered,2.024775481,same
+hmt-2015-11,cpi,2019,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1429,registered,2.017290354,same
+hmt-2016-02,cpi,2016,1.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1115,registered,1.018441365,same
+hmt-2016-02,cpi,2017,1.8,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1115,registered,1.812374058,same
+hmt-2016-02,cpi,2018,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1115,registered,2.034378214,same
+hmt-2016-02,cpi,2019,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1115,registered,2.052047256,same
+hmt-2016-02,cpi,2020,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1115,registered,1.970452892,same
+hmt-2016-02,earnings,2016,2.9,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1262,registered,2.865921195,same
+hmt-2016-02,earnings,2017,3.6,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1262,registered,3.564595357,same
+hmt-2016-02,earnings,2018,3.8,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1262,registered,3.800785982,same
+hmt-2016-02,earnings,2019,3.8,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1262,registered,3.803088108,same
+hmt-2016-02,earnings,2020,3.7,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1262,registered,3.702565488,same
+hmt-2016-11,cpi,2016,0.7,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1476,registered,0.705206433,same
+hmt-2016-11,cpi,2017,2.6,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1476,registered,2.557836566,same
+hmt-2016-11,cpi,2018,2.5,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1476,registered,2.541992798,same
+hmt-2016-11,cpi,2019,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1476,registered,2.118761191,same
+hmt-2016-11,cpi,2020,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1476,registered,2.033436829,same
+hmt-2016-11,earnings,2016,2.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1602,registered,2.284453003,same
+hmt-2016-11,earnings,2017,2.4,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1602,registered,2.416457632,same
+hmt-2016-11,earnings,2018,2.6,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1602,registered,2.645444556,same
+hmt-2016-11,earnings,2019,2.8,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1602,registered,2.77038057,same
+hmt-2016-11,earnings,2020,2.9,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1602,registered,2.947578872,same
+hmt-2017-02,cpi,2017,2.6,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1342,registered,2.56779926,same
+hmt-2017-02,cpi,2018,2.6,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1342,registered,2.571553785,same
+hmt-2017-02,cpi,2019,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1342,registered,2.202026147,same
+hmt-2017-02,cpi,2020,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1342,registered,2.041447731,same
+hmt-2017-02,cpi,2021,1.9,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1342,registered,1.944546425,same
+hmt-2017-02,earnings,2017,2.73,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1471,registered,2.728631784,same
+hmt-2017-02,earnings,2018,2.92,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1471,registered,2.924707797,same
+hmt-2017-02,earnings,2019,3.10,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1471,registered,3.103947357,same
+hmt-2017-02,earnings,2020,3.09,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1471,registered,3.091097545,same
+hmt-2017-02,earnings,2021,3.31,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1471,registered,3.312464821,same
+hmt-2017-11,cpi,2017,2.7,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1480,registered,2.690951256,same
+hmt-2017-11,cpi,2018,2.6,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1480,registered,2.583959884,same
+hmt-2017-11,cpi,2019,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1480,registered,2.207506885,same
+hmt-2017-11,cpi,2020,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1480,registered,2.049391371,differs
+hmt-2017-11,cpi,2021,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1480,registered,1.986493501,same
+hmt-2017-11,earnings,2017,2.28,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1622,registered,2.27776636,same
+hmt-2017-11,earnings,2018,2.63,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1622,registered,2.629178488,same
+hmt-2017-11,earnings,2019,2.98,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1622,registered,2.975009131,same
+hmt-2017-11,earnings,2020,3.16,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1622,registered,3.161817039,same
+hmt-2017-11,earnings,2021,3.27,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings,1622,registered,3.267409432,same
+hmt-2018-02,cpi,2018,2.6,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1322,registered,2.582544802,same
+hmt-2018-02,cpi,2019,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1322,registered,2.127240691,same
+hmt-2018-02,cpi,2020,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1322,registered,2.076138626,same
+hmt-2018-02,cpi,2021,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1322,registered,2.040990707,same
+hmt-2018-02,cpi,2022,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1322,registered,2.067134886,same
+hmt-2018-02,earnings,2018,2.7,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1437,registered,2.74411373,same
+hmt-2018-02,earnings,2019,2.9,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1437,registered,2.922072086,same
+hmt-2018-02,earnings,2020,3.2,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1437,registered,3.191162386,same
+hmt-2018-02,earnings,2021,3.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1437,registered,3.284304802,same
+hmt-2018-02,earnings,2022,3.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1437,registered,3.327286121,same
+hmt-2018-11,cpi,2018,2.5,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1533,registered,2.46569545,same
+hmt-2018-11,cpi,2019,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1533,registered,2.110297163,same
+hmt-2018-11,cpi,2020,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1533,registered,2.018837147,same
+hmt-2018-11,cpi,2021,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1533,registered,2.022454487,same
+hmt-2018-11,cpi,2022,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1533,registered,2.062197576,same
+hmt-2018-11,earnings,2018,2.6,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1678,registered,2.625163178,same
+hmt-2018-11,earnings,2019,2.9,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1678,registered,2.883976849,same
+hmt-2018-11,earnings,2020,2.9,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1678,registered,2.936721599,same
+hmt-2018-11,earnings,2021,3.1,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1678,registered,3.054636091,same
+hmt-2018-11,earnings,2022,3.1,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1678,registered,3.053017434,same
+hmt-2019-02,cpi,2019,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1335,registered,1.974340803,same
+hmt-2019-02,cpi,2020,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1335,registered,2.014478605,same
+hmt-2019-02,cpi,2021,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1335,registered,1.991946964,same
+hmt-2019-02,cpi,2022,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1335,registered,2.037162674,same
+hmt-2019-02,cpi,2023,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1335,registered,2.066839596,same
+hmt-2019-02,earnings,2019,3.2,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1483,registered,3.196938579,same
+hmt-2019-02,earnings,2020,3.2,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1483,registered,3.181941344,same
+hmt-2019-02,earnings,2021,3.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1483,registered,3.25307457,same
+hmt-2019-02,earnings,2022,3.2,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1483,registered,3.205912954,same
+hmt-2019-02,earnings,2023,3.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1483,registered,3.348958376,same
+hmt-2020-02,cpi,2020,1.7,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1326,registered,1.651353324,same
+hmt-2020-02,cpi,2021,1.9,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1326,registered,1.851329895,same
+hmt-2020-02,cpi,2022,1.9,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1326,registered,1.943677106,same
+hmt-2020-02,cpi,2023,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1326,registered,2.047051454,same
+hmt-2020-02,cpi,2024,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1326,registered,2.027961991,same
+hmt-2020-02,earnings,2020,3.2,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1463,registered,3.190710552,same
+hmt-2020-02,earnings,2021,3.1,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1463,registered,3.106662948,same
+hmt-2020-02,earnings,2022,3.2,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1463,registered,3.182990616,same
+hmt-2020-02,earnings,2023,3.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1463,registered,3.269833148,same
+hmt-2020-02,earnings,2024,3.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1463,registered,3.319297735,same
+hmt-2020-11,cpi,2020,0.9,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1450,registered,0.852864223,same
+hmt-2020-11,cpi,2021,1.6,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1450,registered,1.646726461,same
+hmt-2020-11,cpi,2022,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1450,registered,2.173560851,same
+hmt-2020-11,cpi,2023,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1450,registered,2.093383616,same
+hmt-2020-11,cpi,2024,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1450,registered,2.072801279,same
+hmt-2020-11,earnings,2020,0.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1577,registered,0.310272289,same
+hmt-2020-11,earnings,2021,2.1,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1577,registered,2.119381175,same
+hmt-2020-11,earnings,2022,2.4,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1577,registered,2.392383561,same
+hmt-2020-11,earnings,2023,3.1,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1577,registered,3.139295197,same
+hmt-2020-11,earnings,2024,3.5,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1577,registered,3.461593187,same
+hmt-2021-02,cpi,2021,1.6,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1304,registered,1.560705156,same
+hmt-2021-02,cpi,2022,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1304,registered,1.961448986,same
+hmt-2021-02,cpi,2023,1.8,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1304,registered,1.803214291,same
+hmt-2021-02,cpi,2024,1.8,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1304,registered,1.825850614,same
+hmt-2021-02,cpi,2025,1.9,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1304,registered,1.854080909,same
+hmt-2021-02,earnings,2021,2.2,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1441,registered,2.206576306,same
+hmt-2021-02,earnings,2022,2.4,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1441,registered,2.395183639,same
+hmt-2021-02,earnings,2023,2.9,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1441,registered,2.946732477,same
+hmt-2021-02,earnings,2024,3.1,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1441,registered,3.050661848,same
+hmt-2021-02,earnings,2025,3.1,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1441,registered,3.076024383,same
+hmt-2021-11,cpi,2021,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1387,registered,2.232827945,same
+hmt-2021-11,cpi,2022,3.5,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1387,registered,3.48531513,same
+hmt-2021-11,cpi,2023,2.3,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1387,registered,2.266296571,same
+hmt-2021-11,cpi,2024,2.3,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1387,registered,2.275666,same
+hmt-2021-11,cpi,2025,2.2,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1387,registered,2.165534656,same
+hmt-2021-11,earnings,2021,4.4,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1522,registered,4.436409419,same
+hmt-2021-11,earnings,2022,3.2,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1522,registered,3.181303861,same
+hmt-2021-11,earnings,2023,2.9,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1522,registered,2.874037793,same
+hmt-2021-11,earnings,2024,3.0,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1522,registered,3.049448974,same
+hmt-2021-11,earnings,2025,3.1,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1522,registered,3.078033333,same
+hmt-2022-02,cpi,2022,4.8,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1177,registered,4.847136627,same
+hmt-2022-02,cpi,2023,2.5,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1177,registered,2.545982677,same
+hmt-2022-02,cpi,2024,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1177,registered,2.014543876,same
+hmt-2022-02,cpi,2025,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1177,registered,2.007626962,same
+hmt-2022-02,cpi,2026,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1177,registered,2.021750071,same
+hmt-2022-02,earnings,2022,4.0,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1297,registered,4.044676645,same
+hmt-2022-02,earnings,2023,3.0,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1297,registered,2.983528793,same
+hmt-2022-02,earnings,2024,3.2,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1297,registered,3.216515144,same
+hmt-2022-02,earnings,2025,3.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1297,registered,3.272875459,same
+hmt-2022-02,earnings,2026,3.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1297,registered,3.255959383,same
+hmt-2019-08,cpi,2019,1.9,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1531,registered,1.914612085,same
+hmt-2019-08,cpi,2020,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1531,registered,2.037850462,same
+hmt-2019-08,cpi,2021,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1531,registered,2.004277145,same
+hmt-2019-08,cpi,2022,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1531,registered,2.036804643,same
+hmt-2019-08,cpi,2023,2.0,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1531,registered,2.030371008,same
+hmt-2019-08,earnings,2019,3.2,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1693,registered,3.163461467,same
+hmt-2019-08,earnings,2020,3.1,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1693,registered,3.070407308,same
+hmt-2019-08,earnings,2021,3.0,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1693,registered,2.997503197,same
+hmt-2019-08,earnings,2022,3.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1693,registered,3.257055513,same
+hmt-2019-08,earnings,2023,3.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1693,registered,3.288541946,same
+hmt-2019-12,cpi,2019,1.8,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1544,unregistered alternative (month not listed),,not in database
+hmt-2019-12,cpi,2020,1.8,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1544,unregistered alternative (month not listed),,not in database
+hmt-2019-12,cpi,2021,1.9,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1544,unregistered alternative (month not listed),,not in database
+hmt-2019-12,cpi,2022,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1544,unregistered alternative (month not listed),,not in database
+hmt-2019-12,cpi,2023,2.1,Table M3: Medium-term forecasts for CPI and RPI inflation,"CPI inflation (annual average, per cent)",1544,unregistered alternative (month not listed),,not in database
+hmt-2019-12,earnings,2019,3.6,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1699,unregistered alternative (month not listed),,not in database
+hmt-2019-12,earnings,2020,3.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1699,unregistered alternative (month not listed),,not in database
+hmt-2019-12,earnings,2021,3.1,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1699,unregistered alternative (month not listed),,not in database
+hmt-2019-12,earnings,2022,3.3,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1699,unregistered alternative (month not listed),,not in database
+hmt-2019-12,earnings,2023,3.4,Table M6: Medium-term forecasts for claimant unemployment and average earnings,Average earnings (percentage change),1699,unregistered alternative (month not listed),,not in database

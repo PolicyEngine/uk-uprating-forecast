@@ -1,0 +1,5 @@
+release,file,sha256,sheet,cdid_cell,value_row,newest_month,earn01_kac3,bulletin_value,agree
+January 2012,data/raw/ons-early/earn01-jan2012/table-earn01.xls,090416f5fbd82e5a44d80d34d6372436f3592fa08e745cdc90679caa3626c33e,AWE Total Pay,"row 8, column 7",152,2011-11,1.9,1.9,True
+January 2013,data/raw/ons-early/earn01-jan2013/table-earn01.xls,d87a22dda1dcc2908484718c3841e594bba831b8df32abcda1f2eedc1e084526,1. AWE Total Pay,"row 8, column 7",164,2012-11,1.5,1.5,True
+January 2014,data/raw/ons-early/earn01-jan2014/table-earn01.xls,71461480ffba6b5cc3caf666778e7da191cc47f772cd570478d3bd6d25f20b72,1. AWE Total Pay,"row 8, column 7",176,2013-11,0.9,0.9,True
+January 2015,data/raw/ons-early/earn01-jan2015/table-earn01.xls,11843e5dd2ecd3d47d16d96321d70502d9c75ac9cb1fae590c637437ad9288b1,1. AWE Total Pay,"row 8, column 7",188,2014-11,1.7,1.7,True

@@ -1,0 +1,26 @@
+year,month,role,value,source,location,source_date,date_basis,status,reading
+2001,7,May-July value,5.2,awe-historic-2010,"AWE Total Pay, row 29",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2001,11,September-November reading (origin 2021 substitute),4.6,awe-historic-2010,"AWE Total Pay, row 33",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2001,12,October-December reading,4.1,awe-historic-2010,"AWE Total Pay, row 34",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2002,7,May-July value,3.8,awe-historic-2010,"AWE Total Pay, row 41",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2002,11,September-November reading (origin 2021 substitute),3.0,awe-historic-2010,"AWE Total Pay, row 45",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2002,12,October-December reading,2.7,awe-historic-2010,"AWE Total Pay, row 46",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2003,7,May-July value,2.8,awe-historic-2010,"AWE Total Pay, row 53",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2003,11,September-November reading (origin 2021 substitute),3.8,awe-historic-2010,"AWE Total Pay, row 57",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2003,12,October-December reading,3.9,awe-historic-2010,"AWE Total Pay, row 58",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2004,7,May-July value,3.7,awe-historic-2010,"AWE Total Pay, row 65",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2004,11,September-November reading (origin 2021 substitute),4.9,awe-historic-2010,"AWE Total Pay, row 69",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2004,12,October-December reading,4.7,awe-historic-2010,"AWE Total Pay, row 70",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2005,7,May-July value,4.6,awe-historic-2010,"AWE Total Pay, row 77",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2005,11,September-November reading (origin 2021 substitute),4.4,awe-historic-2010,"AWE Total Pay, row 81",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2005,12,October-December reading,4.2,awe-historic-2010,"AWE Total Pay, row 82",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2006,7,May-July value,4.9,awe-historic-2010,"AWE Total Pay, row 89",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2006,11,September-November reading (origin 2021 substitute),4.0,awe-historic-2010,"AWE Total Pay, row 93",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2006,12,October-December reading,4.5,awe-historic-2010,"AWE Total Pay, row 94",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2007,7,May-July value,4.7,awe-historic-2010,"AWE Total Pay, row 101",2010-11,newest KAC3 month 2010-09; Internet Archive capture 2010-11-18,"earliest available, not real time",one machine reading by CDID
+2007,11,September-November reading (origin 2021 substitute),4.9,lms-0110,"Table 15, line 2551",2010-01-20,printed release date,"earliest available, not real time",one machine reading by CDID
+2007,12,October-December reading,4.1,lms-0210,"Table 15, line 2539",2010-02-17,printed release date,"earliest available, not real time",one machine reading by CDID
+2008,7,May-July value,3.8,lms-0910,"Table 15, line 2436",2010-09-15,printed release date,"earliest available, not real time",one machine reading by CDID
+2008,11,September-November reading (origin 2021 substitute),2.9,lms-0110,"Table 15, line 2554",2010-01-20,printed release date,"earliest available, not real time",one machine reading by CDID
+2008,12,October-December reading,2.8,lms-0110,"Table 15, line 2555",2010-01-20,printed release date,"earliest available, not real time",one machine reading by CDID
+2009,7,May-July value,0.9,lms-0110,"Table 15, line 2562",2010-01-20,printed release date,"earliest available, not real time",one machine reading by CDID

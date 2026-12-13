@@ -1,0 +1,71 @@
+signal,key,published,listed_month,source,note
+S2,hmt-2010-02,2010-02-17,yes,HM Treasury forecasts index (archived) link text 17/02/10,
+S2,hmt-2010-05,2010-05-19,yes,HM Treasury forecasts index (archived) link text 19/05/10,
+S2,hmt-2010-11,2010-11-17,yes,HM Treasury forecasts index (archived) link text 17/11/10,
+S2,hmt-2011-02,2011-02-16,yes,HM Treasury forecasts index (archived) link text 16/02/11,
+S2,hmt-2011-11,2011-11-16,yes,HM Treasury forecasts index (archived) link text 16/11/11,
+S2,hmt-2012-02,2012-02-15,yes,gov.uk first published,
+S2,hmt-2012-11,2012-11-21,yes,gov.uk first published,
+S2,hmt-2013-02,2013-02-20,yes,gov.uk first published,
+S2,hmt-2013-11,2013-11-20,yes,gov.uk first published,corrected PDF 2013-12-09 (before the next origin)
+S2,hmt-2014-02,2014-02-19,yes,gov.uk first published,hosted file last modified 2014-03-14 (after the origin's information date); no earlier copy found
+S2,hmt-2014-11,2014-11-19,yes,gov.uk first published,
+S2,hmt-2015-02,2015-02-18,yes,gov.uk first published,
+S2,hmt-2015-11,2015-11-18,yes,gov.uk first published,updated 2015-11-19 (medium-term forecasts)
+S2,hmt-2016-02,2016-02-17,yes,gov.uk first published,replaced 2016-02-23 (before the origin's information date); the hosted file is the replacement
+S2,hmt-2016-11,2016-11-16,yes,gov.uk first published,
+S2,hmt-2017-02,2017-02-15,yes,gov.uk first published,
+S2,hmt-2017-11,2017-11-15,yes,gov.uk first published,corrected 2017-11-28
+S2,hmt-2018-02,2018-02-21,yes,gov.uk first published,corrected 2018-04-18 (after the origin's information date); no copy of the first file found
+S2,hmt-2018-11,2018-11-21,yes,gov.uk first published,
+S2,hmt-2019-02,2019-02-20,yes,gov.uk first published,
+S2,hmt-2019-08,2019-08-21,yes,gov.uk first published,fetched for origin 2020 (no November 2019 edition)
+S2,hmt-2019-12,2019-12-18,no,gov.uk first published,December is not a listed month; recorded only
+S2,hmt-2020-02,2020-02-19,yes,gov.uk first published,
+S2,hmt-2020-11,2020-11-18,yes,gov.uk first published,
+S2,hmt-2021-02,2021-02-17,yes,gov.uk first published,
+S2,hmt-2021-11,2021-11-17,yes,gov.uk first published,
+S2,hmt-2022-02,2022-02-16,yes,gov.uk first published,
+S4,ir-2009-11,2009-11-11,,Bank of England report page,
+S4,ir-2010-02,2010-02-10,,Bank of England report page,
+S4,ir-2010-05,2010-05-12,,Bank of England report page,
+S4,ir-2010-11,2010-11-10,,Bank of England report page,
+S4,ir-2011-02,2011-02-16,,Bank of England report page,
+S4,ir-2011-11,2011-11-16,,Bank of England report page,
+S4,ir-2012-02,2012-02-15,,Bank of England report page,
+S4,ir-2012-11,2012-11-14,,Bank of England report page,
+S4,ir-2013-02,2013-02-13,,Bank of England report page,
+S4,ir-2013-11,2013-11-13,,Bank of England report page,
+S4,ir-2014-02,2014-02-12,,Bank of England report page,
+S4,ir-2014-11,2014-11-12,,Bank of England report page,
+S4,ir-2015-02,2015-02-12,,Bank of England report page,
+S4,ir-2015-11,2015-11-05,,Bank of England report page,
+S4,ir-2016-02,2016-02-04,,Bank of England report page,
+S4,ir-2016-11,2016-11-03,,Bank of England report page,
+S4,ir-2017-02,2017-02-02,,Bank of England report page,
+S4,ir-2017-11,2017-11-02,,Bank of England report page,
+S4,ir-2018-02,2018-02-08,,Bank of England report page,
+S4,ir-2018-11,2018-11-01,,Bank of England report page,
+S4,ir-2019-02,2019-02-07,,Bank of England report page,
+S4,mpr-2019-11,2019-11-07,,Bank of England report page,
+S4,mpr-2020-01,2020-01-30,,Bank of England report page,
+S4,mpr-2020-11,2020-11-05,,Bank of England report page,
+S4,mpr-2021-02,2021-02-04,,Bank of England report page,
+S4,mpr-2021-11,2021-11-04,,Bank of England report page,
+S4,mpr-2022-02,2022-02-03,,Bank of England report page,
+S5,s5-2007:ir-2007-02,2007-02-14,,Inflation Report February 2007 (press notice date),the Agents' summary of February 2007 also prints the number (month only)
+S5,s5-2008:as-2008-02,2008-02-29,,Agents' summary February 2008,month only; latest possible day used
+S5,s5-2009:as-2009-02,2009-02-28,,Agents' summary February 2009,month only; latest possible day used
+S5,s5-2010:as-2010-02,2010-02-28,,Agents' summary February 2010,month only; latest possible day used
+S5,s5-2011:as-2011-02,2011-02-28,,Agents' summary February 2011,month only; latest possible day used
+S5,s5-2012:as-2012-02,2012-02-29,,Agents' summary February 2012,month only; latest possible day used
+S5,s5-2013:as-2013-02,2013-02-28,,Agents' summary February 2013,month only; latest possible day used
+S5,s5-2014:as-2014-02,2014-02-28,,Agents' summary February 2014,month only; latest possible day used
+S5,s5-2015:as-2015-02,2015-02-28,,Agents' summary February 2015,month only; latest possible day used
+S5,s5-2016:as-2016-02,2016-02-29,,Agents' summary February 2016 Update,month only; latest possible day used
+S5,s5-2017:as-2017-02,2017-02-08,,Agents' summary February 2017 Update,day from the February 2017 Inflation Report's footnote ('published on 8 February')
+S5,s5-2018:ir-2018-02,2018-02-08,,Inflation Report February 2018 (web page date),
+S5,s5-2019:ir-2019-02,2019-02-07,,Inflation Report February 2019 (web page date),
+S5,s5-2020:mpr-2020-01,2020-01-30,,Monetary Policy Report January 2020 (web page date),
+S5,s5-2021:mpr-2021-02,2021-02-04,,Monetary Policy Report February 2021,report date from the Bank's report page
+S5,s5-2022:mpr-2022-02,2022-02-03,,Monetary Policy Report February 2022,report date from the Bank's report page
