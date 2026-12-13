@@ -57,11 +57,13 @@ from 2006. The registration asks for a published vintage, and a rate we computed
   - origin 2020 reads December CPI;
   - origin 2021 reads December CPI and the September–November KAC3 reading;
   - each origin reads its substitute month in every year of its history, in the arm's vintage.
-- **A revised CPI value.** The registration infers that ONS does not revise CPI. ONS's D7G7 archive shows
-  that it revised ten monthly rates from 1991 to 1996 on 19 December 2018 (version 38). Of the months the
-  arms need, only September 1993 is among them. The as-published series takes 3.0, from the earliest
-  archived version, and the latest vintage takes 3.1. No month from 1997 on differs across the 132 archived
-  versions. `data/DEVIATIONS.md` entry 4 records this.
+- **Revised CPI values.** The registration infers that ONS does not revise CPI. ONS's D7G7 archive shows
+  that it revised ten monthly rates from 1991 to 1996 on 19 December 2018 (version 38). Two of them are
+  among the months the arms need. September 1993: the as-published series takes 3.0, from the earliest
+  archived version, and the latest vintage 3.1. January 1996, A0M's CPI reading for 1996: 2.7 as
+  published, 2.6 latest. No month from 1997 on differs across the 132 archived versions.
+  `data/DEVIATIONS.md` entry 4 records this, with the correction of 13 December 2026: this note first
+  listed CPI readings from 2002 only, and named September 1993 alone.
 
 ## How each value was read
 

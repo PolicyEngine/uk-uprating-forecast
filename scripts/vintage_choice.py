@@ -16,8 +16,9 @@ November 2009 on needs a documented first release and an earlier one needs an ea
 KAC3 sources: data/compiled/ons_early_releases.csv (January, February and September releases 2010-2015),
 data/compiled/ons_first_release.csv (ONS's version archive, months it documents as first releases) and
 data/compiled/kac3_pre2010_earliest.csv (earliest available vintage before November 2009).
-CPI (D7G7) months needed: September 1989-2026, each origin's z CPI month in each year 2002 to o, and
-January 2002-2026 for the forward origin. The registration infers that ONS does not revise CPI; this
+CPI (D7G7) months needed: September 1989-2026, each origin's z CPI month in each year 1990 to o, and
+January 1990-2026 for the forward origin. A0M's CPI reading enters from its first transition, and the
+earliest registered start year is 1989 (a sensitivity; the primary start is 1993), so z_c runs from 1990. The registration infers that ONS does not revise CPI; this
 script records every needed CPI month whose value differs across the archived versions.
 
 Writes data/dates/vintage_needed.csv and data/dates/missing_releases.csv; prints the choice. Exits 1 if
@@ -33,6 +34,7 @@ C = os.path.join(ROOT, 'data', 'compiled')
 D = os.path.join(ROOT, 'data', 'dates')
 FIRST_CONTEMPORANEOUS = ('2010-01-20', (2009, 11))  # release date, its newest KAC3 month
 FORWARD = {'origin': 'autumn 2026 (forward)', 'z_kac3': 12, 'z_cpi': 1, 'last_year': 2026}
+Z_CPI_FIRST = 1990  # first transition under the 1989 start-year sensitivity
 
 
 def rel(p):
@@ -62,12 +64,12 @@ def needed():
     for o, mk, mc in origins:
         for y in range(2001, o):
             add(kac3, (y, mk), f'z reading, origin {o}' + (' (substitute month)' if mk != 12 else ''))
-        for y in range(2002, o + 1):
+        for y in range(Z_CPI_FIRST, o + 1):
             yy = y if mc == 1 else y - 1  # December CPI substitute reads December of the year before
             add(cpi, (yy, mc), f'z reading, origin {o}' + (' (substitute month)' if mc != 1 else ''))
     for y in range(2001, FORWARD['last_year']):
         add(kac3, (y, FORWARD['z_kac3']), f"z reading, origin {FORWARD['origin']}")
-    for y in range(2002, FORWARD['last_year'] + 1):
+    for y in range(Z_CPI_FIRST, FORWARD['last_year'] + 1):
         add(cpi, (y, FORWARD['z_cpi']), f"z reading, origin {FORWARD['origin']}")
     return kac3, cpi
 
@@ -103,10 +105,13 @@ def check_needed(kac3, cpi):
     assert years(kac3, 7) == list(range(2001, 2027)), 'May-July values must run 2001-2026'
     assert set(range(2001, 2026)) <= set(years(kac3, 12)), 'December readings must cover z(2002) to z(2026)'
     assert years(cpi, 9) == list(range(1989, 2027)), 'September CPI must run 1989-2026'
-    assert set(range(2002, 2027)) <= set(years(cpi, 1)), 'January CPI must cover z(2002) to z(2026)'
+    assert set(range(Z_CPI_FIRST, 2027)) <= set(years(cpi, 1)), 'January CPI must cover z(1990) to z(2026)'
     for r in csv.DictReader(open(os.path.join(D, 'selections.csv'))):
         o, mk = int(r['origin']), zmonth(r['z_kac3_month'])
         assert all((y, mk) in kac3 for y in range(2001, o)), f'origin {o}: z month missing from a history year'
+        mc = zmonth(r['z_cpi_month'])
+        assert all(((y if mc == 1 else y - 1), mc) in cpi for y in range(Z_CPI_FIRST, o + 1)), \
+            f'origin {o}: z CPI month missing from a history year'
 
 
 def main():

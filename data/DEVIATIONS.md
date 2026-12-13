@@ -47,13 +47,18 @@ deviations list repeats every entry.
 
 - **Required.** The vintage section: "September CPI needs no change [inferred: ONS does not revise CPI]."
 - **What happened.** The inference fails for ten monthly rates from 1991 to 1996, which ONS revised in its
-  19 December 2018 release (D7G7 version 38). One of them, September 1993, enters the arms' histories: it
-  reads 3.0 in versions 1–37 and 3.1 from version 38. No month from 1997 on differs across the 132 archived
-  versions.
-- **Containment.** The as-published series takes each value's earliest archived version, here 3.0. That
-  value is labelled "earliest available, not real time", as the Rule treats values from before the first
-  contemporaneous release. The latest vintage takes 3.1. `dates/vintage_needed.csv` and
-  `dates/missing_releases.csv` record both values.
+  19 December 2018 release (D7G7 version 38). Two of them enter the arms' inputs. September 1993 reads 3.0
+  in versions 1–37 and 3.1 from version 38. January 1996, A0M's CPI reading for 1996 at every origin except
+  2020 and 2021 (which read December) and at the forward origin, reads 2.7 in versions 1–37 and 2.6 from
+  version 38. No month from 1997 on differs across the 132 archived versions.
+- **Containment.** The as-published series takes each value's earliest archived version, here 3.0 and
+  2.7. Those values are labelled "earliest available, not real time", as the Rule treats values from
+  before the first contemporaneous release. The latest vintage takes 3.1 and 2.6.
+  `dates/vintage_needed.csv` and `dates/missing_releases.csv` record both values.
+- **Correction, 13 December 2026, before any fit.** The vintage commit of 29 November listed CPI readings
+  from 2002 only, so it named September 1993 alone. A0M's CPI reading enters from its first transition
+  (1994 at the primary start, 1990 under the 1989 start-year sensitivity), so `scripts/vintage_choice.py`
+  now lists the CPI reading months from 1990: 107 CPI months instead of 83. The choice is unchanged.
 
 ## 5. Earliest vintage before 2010: a KAC3 vintage, not the 2005 experimental series
 
