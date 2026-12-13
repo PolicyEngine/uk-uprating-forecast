@@ -30,3 +30,15 @@ the registration's words it reads and the reading we take. A later change to any
    value.
 8. **Unit gates 1, 3 and 4: the reference side.** It is written apart from the likelihood code, reads
    parameters by name, and evaluates every density with `scipy.stats`.
+
+## Amendments
+
+*13 December 2026, still before any fit.* Until a fit runs, amendments to this note go here with their
+date; after that, in `data/DEVIATIONS.md`.
+
+- **Item 6, restated.** Gate 3 runs three cases on each data set: as it is; with every earnings reading
+  removed, z(o)'s included (3-component throughout and a one-component z(o) term); and as it is without
+  the z(o) term.
+- **Item 7, replaced for S5.** S5's survey series is now compiled (`data/compiled/s5_agents.csv`, 2007
+  to 2022), so gate 4 runs S5 on each data set with its real survey readings, as the registration words
+  the gate. The synthetic survey is dropped. Gate 8 compares S5's survey inputs with that table.
