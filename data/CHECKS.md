@@ -66,6 +66,25 @@ tables define the AWE numbers as:
 
 The values are in `compiled/s4_awe.csv`.
 
+## S5: the Agents' pay survey (`scripts/compile_s5.py`)
+
+Two blind readers read every February Agents' summary (2007–2018), February *Inflation Report* (2007–2019)
+and early-year *Monetary Policy Report* (2020–2022) on disk, and recorded each figure for the expected
+average pay settlement in the survey year and the earliest document that prints it. They agree on all 16
+values, 2007 to 2022, and on the earliest venue except in 2018–2020, where one chose a report's web page
+and the other its PDF; a third reader settled those three as one release, dated by the web page. Both
+2007 venues (the Inflation Report and the Agents' summary) print 3.4% and only the month; the Inflation
+Report's press notice dates it 14 February. In 2018 the Inflation Report and the Agents' summary both
+print 3.1%, and only the Report prints a day. The venues the selections name (`dates/selections.csv`)
+match the reading at all 13 origins, and every origin has a year-o wave on or before its information
+date, so S5's cell set is all 13 origins. The series runs from the 2007 survey, which the registration
+requires before S5 is tested.
+
+Three values carry notes in `compiled/s5_agents.csv`. The February 2009 summary restates the 2008 survey
+as 3.5%, against the 3.3% the February 2008 summary printed; the table keeps 3.3%, as first published.
+The 2009 figure excludes respondents unsure of their settlement, and the 2011 figure is the Agents' own
+estimate from answers given in ranges. No document states whether the averages are employment-weighted.
+
 ## Early KAC3 first releases, 2010–2015 (`scripts/compile_ons_early.py`, `scripts/check_earn01.py`)
 
 ONS's KAC3 version archive starts with the October 2015 release. For the 18 January, February and September

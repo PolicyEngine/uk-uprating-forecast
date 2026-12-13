@@ -64,5 +64,9 @@ repository.
   printed.
 - **S4 AWE** (`compiled/s4_awe.csv`). As printed in each *Inflation Report* or *Monetary Policy Report*'s
   indicative projections table.
+- **S5** (`compiled/s5_agents.csv`). The expected average pay settlement from each early-year Agents' pay
+  survey, 2007 to 2022, as first printed: in the *Agents' summary of business conditions* (2008–2017),
+  the February *Inflation Report* (2007, 2018 and 2019) or the *Monetary Policy Report* (2020–2022). The
+  `venue` column names the document.
 - **Copyright.** Bank of England; terms at https://www.bankofengland.co.uk/legal.
 - **Where.** The Bank's files stay outside the repository.

@@ -1,0 +1,17 @@
+year,value,venue,document,date_printed,published,origin_using_it_as_year_o,also_printed_in,later_restatement,note
+2007,3.4,ir-2007,Inflation Report February 2007,February 2007,2007-02-14,,as-2007,,
+2008,3.3,as-2008,Agents’ summary of business conditions February 2008,February 2008,2008-02-29,,,as-2009: 3.5,"The February 2009 Agents' summary later restates the 2008 survey as 3.5%; the February 2008 summary printed 3.3%, and neither says why they differ."
+2009,1.9,as-2009,Agents’ summary of business conditions February 2009,February 2009,2009-02-28,,,,"Excludes the roughly one quarter of respondents unsure about their 2009 settlement, as printed."
+2010,1.3,as-2010,Agents’ summary of business conditions February 2010,February 2010,2010-02-28,2010,,,
+2011,2.1,as-2011,Agents’ summary of business conditions February 2011,February 2011,2011-02-28,2011,,,"Printed as 'around 2.1%': the Agents' own estimate from answers given in ranges, not an average of stated settlements."
+2012,2.1,as-2012,Agents’ summary of business conditions February 2012,February 2012,2012-02-29,2012,,,
+2013,2.3,as-2013,Agents’ summary of business conditions February 2013,February 2013,2013-02-28,2013,,,
+2014,2.4,as-2014,Agents’ summary of business conditions February 2014,February 2014,2014-02-28,2014,,,
+2015,2.5,as-2015,Agents’ summary of business conditions February 2015,February 2015,2015-02-28,2015,,,
+2016,2.8,as-2016,Agents’ summary of business conditions February 2016 Update,February 2016 Update,2016-02-29,2016,,,
+2017,2.2,as-2017,Agents’ summary of business conditions February 2017 Update,February 2017 Update,2017-02-08,2017,,,
+2018,3.1,ir-2018,Inflation Report February 2018,Published on 08 February 2018,2018-02-08,2018,as-2018,,
+2019,2.9,ir-2019,Inflation Report February 2019 (Box 4 'Agents’ update on business conditions'),Published 7 February 2019,2019-02-07,2019,,,
+2020,2.9,mpr-2020,Monetary Policy Report January 2020 (Box 2 'Agents’ update on business conditions'),Published on 30 January 2020,2020-01-30,2020,,,
+2021,2.2,mpr-2021,Monetary Policy Report February 2021 (Box C 'Agents’ update on business conditions'),February 2021,2021-02-04,2021,,,
+2022,4.8,mpr-2022,Monetary Policy Report February 2022,February 2022,2022-02-03,2022,,,
