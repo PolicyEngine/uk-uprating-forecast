@@ -9,7 +9,7 @@ import pytest
 
 from scripts import fit_forward
 from uprating_model import (
-    arms, diagnostics, env, frozen, inputs, params, posterior, sampler, sbc, seeds,
+    arms, diagnostics, env, frozen, inputs, params, posterior, power, sampler, sbc, seeds,
 )
 
 
@@ -134,6 +134,7 @@ def test_forward_record_and_refusal(tmp_path, monkeypatch, passed):
     assert (row["adapt"], row["kept"], row["thin"]) == (60, 32 if passed else 128, 2)
     assert draws.shape == (4, row["kept"] // 2, 17) and draws.dtype.str == "<f8"
     assert row["retained"] == len(diagnostics.retained(draws, "A0M")[0])
+    assert row["usable"] is (passed and row["retained"] > 0)
     assert row["draws_sha256"] == hashlib.sha256(array.read_bytes()).hexdigest()
     assert len(row["accept"]) == 4 and set(row["diagnostics"]) == set(params.names("A0M"))
     assert ("first_accept" in row) == ("first_diagnostics" in row) == (not passed)
@@ -151,3 +152,22 @@ def test_forward_record_and_refusal(tmp_path, monkeypatch, passed):
     with pytest.raises(FileExistsError):
         fit_forward.main(argv)
     assert existing.read_bytes() == before and not missing.exists()
+
+
+def test_forward_pool_with_no_stable_draw(tmp_path, monkeypatch):
+    """A converged fit with every draw at radius 0.98 or more is unusable (power_choices.md item 1)."""
+    unstable = np.zeros((4, 3, 17))
+    unstable[..., :4] = [0.99, 0, 0, 0.5]
+    fit = {"draws": unstable, "accept": [0.2] * 4, "passed": True, "rerun": False,
+           "diagnostics": {name: {"rhat": 1.0} for name in params.names("A0M")},
+           "adapt": 1, "kept": 3, "thin": 1, "seed": [95, 13]}
+    tl = {"file": str(tmp_path), "head": "abc", "module": "src/triple_lock/__init__.py"}
+    monkeypatch.setattr(env, "check_triple_lock", lambda: tl)
+    monkeypatch.setattr(env, "inputs_digest", lambda root: "b" * 64)
+    monkeypatch.setattr(inputs, "arm_data", lambda *a, **k: dict(_history(2027), origin=2026, z_o=None))
+    monkeypatch.setattr(arms, "fit_registered", lambda *a: fit)
+    assert fit_forward.main(["--out", str(tmp_path)]) == 1
+    row = json.loads((tmp_path / "forward-A0M.json").read_text(encoding="utf-8"))
+    assert row["passed"] is True and row["retained"] == 0 and row["usable"] is False
+    with pytest.raises(ValueError, match="no retained draws"):
+        power.Replication([95, 14], power.pool(unstable), np.array([1.5, 3.5]))

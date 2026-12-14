@@ -123,8 +123,9 @@ fit, any arm fit on this paper's series, any power replication or any score.*
   Reading now taken: the plug-in keeps the mode for its predictive draws and their mean (items 6 and 7).
   β's C takes its registered form, the mean of C_d over draws plus each cell's var μ, over draws from
   the Laplace approximation about the mode. At each origin, 500 draws come from N(θ̂(o), (−H)⁻¹) on the
-  sampled scale. H is the registered log posterior's Hessian at θ̂(o), by central second differences
-  with step ε^¼ max(1, |θ|). Curvatures below 10⁻⁸ of the largest are floored, and the count is
+  sampled scale. H is the registered log posterior's Hessian at θ̂(o), by second differences on the
+  mixed stencil θ ± h_i e_i ± h_j e_j with h_i = ε^¼ max(1, |θ_i|), so a diagonal entry is the central
+  difference at 2h_i. Curvatures below 10⁻⁸ of the largest are floored, and the count is
   recorded. Draws with spectral radius 0.98 or more are dropped, as the retained rule drops them. Each
   cell's var μ is the variance of the kept draws' predictive means at that cell's origin. The draws come
   from a fourth child of the plug-in stream, one child of it per origin, so the first three children
@@ -135,7 +136,7 @@ fit, any arm fit on this paper's series, any power replication or any score.*
   six treatments of C with the registered MCMC pipeline (item 15's fits) on the same synthetic
   histories and forecasters (oracle form, λ = 0.25 and λ = 0):
 
-  | C | Test-B Δ̄ correlation with MCMC (λ = 0.25 / 0) | Same sign as MCMC (λ = 0.25) | β posterior SD over MCMC's, 2018 and 2022 |
+  | C | Test-B Δ̄ correlation with MCMC (λ = 0.25 / 0) | Same sign as MCMC (λ = 0.25) | β posterior SD over MCMC's: range of medians |
   |---|---|---|---|
   | Single draw plus a √ε diagonal ridge | 0.873 / 0.971 | 16 / 20 | 0.00–0.02 |
   | Ridge × 10³ | 0.880 / 0.970 | 17 / 20 | 0.04–0.14 |
@@ -144,9 +145,11 @@ fit, any arm fit on this paper's series, any power replication or any score.*
   | Single draw plus delta-method var μ | 0.973 / 0.995 | 19 / 20 | 0.82–0.89 |
   | **Laplace draws (adopted)** | **0.978 / 0.997** | **20 / 20** | **0.93–0.96** |
 
-  At λ = 0.25 the mean test-B Δ̄ was −0.087 under the Laplace C, −0.083 under MCMC and −0.050 with
-  the ridge. The Laplace C's smallest eigenvalues at 2022 match MCMC's: medians 0.0018 and 0.0017 of
-  the largest. The limits paragraph's "plug-in estimation omits parameter uncertainty" now holds for
+  The last column's ranges are of medians over the 20 replications, one median for each weight
+  (horizon and variable) at the 2018 and 2022 origins and each λ; single replications range more
+  widely, from about 0.48 to 1.07 for the Laplace C. At λ = 0.25 the mean test-B Δ̄ was −0.087
+  under the Laplace C, −0.083 under MCMC and −0.050 with the ridge. The Laplace C's smallest
+  eigenvalues for CPI at 2022 match MCMC's: medians 0.0018 and 0.0017 of the largest. The limits paragraph's "plug-in estimation omits parameter uncertainty" now holds for
   the predictive draws only. The plug-in check still measures what remains. Deviation 6 in
   `data/DEVIATIONS.md` records this change.
 - **A3 (item 12).** c* is the smallest critical value at which the intervals, as the inference code

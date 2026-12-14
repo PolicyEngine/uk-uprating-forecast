@@ -110,3 +110,22 @@ def test_shares_and_coverage():
     assert out["improves"]["share"] == 0.75
     assert out["improves"]["mc_se"] == pytest.approx(np.sqrt(0.75 * 0.25 / 4))
     assert inference.coverage([0, 1], [2, 3], 1.5)["share"] == 1.0
+
+
+def test_critical_value_with_zero_width_intervals():
+    """A zero-width interval at the centre is on no side (REGISTRATION.md, Calibration rule)."""
+    statistic = np.concatenate([np.arange(3.0, 41.0), np.zeros(462)])
+    se = np.ones(500)
+    se[-1] = 0.0
+    c, shares = inference.critical_value(statistic, se, 2)
+    assert shares["scored worse"] == 38 / 500
+    assert c == pytest.approx(15.0, rel=1e-14)
+    with pytest.raises(ValueError):
+        inference.critical_value(statistic, -se, 2)
+    with pytest.raises(ValueError):
+        inference.critical_value(np.full(500, np.nan), se, 2)
+    # More zero-width intervals off the centre than the cap allows cannot be calibrated.
+    off = np.concatenate([np.full(40, 1.0), np.full(460, 0.0)])
+    width = np.concatenate([np.zeros(40), np.ones(460)])
+    with pytest.raises(ValueError, match="zero-width"):
+        inference.critical_value(off * 50, width, 2)

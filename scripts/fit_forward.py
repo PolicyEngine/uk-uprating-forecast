@@ -2,7 +2,8 @@
 """Fit the A0M forward pool for REGISTRATION.md, Power simulation.
 
 Use --out DIR outside src/, scripts/, tests/ and data/. A failed convergence
-gate leaves the draws and diagnostics for inspection and exits with status 1.
+gate, or a pool with no draw below spectral radius 0.98, leaves the draws and
+diagnostics for inspection and exits with status 1.
 """
 
 import argparse
@@ -85,15 +86,16 @@ def main(argv=None):
     data = inputs.arm_data(2026, "as_published", forward=True)
     fit = arms.fit_registered("A0M", data, 2026, 0)
     draws = fit["draws"]
+    retained = len(diagnostics.retained(draws, "A0M")[0])
     record = {
         **_record(fit), "run": run, "provenance": provenance,
         "chains": len(draws), "parameters": params.names("A0M"),
-        "retained": len(diagnostics.retained(draws, "A0M")[0]),
+        "retained": retained, "usable": bool(fit["passed"] and retained > 0),
         "s1993": data["s"][0].tolist(),
     }
     _save(path, draws, record)
     print(f"wrote {path} and {path.with_suffix('.json')}")
-    return 0 if fit["passed"] else 1
+    return 0 if record["usable"] else 1
 
 
 if __name__ == "__main__":

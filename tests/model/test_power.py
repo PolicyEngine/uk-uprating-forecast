@@ -283,7 +283,7 @@ def test_hessian_and_laplace_on_a_known_posterior(monkeypatch):
                         lambda arm, rows, data: -0.5 * np.einsum("ni,ij,nj->n", rows - centre, A, rows - centre))
     assert_allclose(power._hessian(None, centre), -A, rtol=1e-5, atol=1e-5)
     monkeypatch.setattr(power, "LAPLACE_DRAWS", 20_000)
-    monkeypatch.setattr(power, "moments", lambda p, data: (p["m"][0][None].repeat(4, 0), None))
+    monkeypatch.setattr(power, "_means", lambda p, data: p["m"][:, None].repeat(4, 1))
     seed = np.random.SeedSequence([95, 12])
     kept, var_mu, info = power._laplace(None, centre, seed)
     assert info == {"laplace_kept": len(kept["m"]), "hessian_floored": 0}
@@ -299,3 +299,20 @@ def test_hessian_and_laplace_on_a_known_posterior(monkeypatch):
     assert_allclose(var_mu, np.var(expected["m"], axis=0)[None].repeat(4, 0), rtol=1e-5)
     # Draws above the cut are dropped, as the retained rule drops them.
     assert 0 < len(stable) <= 20_000
+
+
+def test_hessian_stencil_and_batched_means(pool, monkeypatch):
+    """Pin A2's stencil off a quadratic, and batch the Laplace means (power_choices.md A2)."""
+    rep = power.Replication(SEED, pool, S0, modes=pool[np.arange(13) % len(pool)])
+    rows = pool[:5]
+    batched = power._means(params.unpack("A0M", rows), rep.data[2016])
+    for d, row in enumerate(rows):
+        assert_allclose(batched[d], power.moments(params.unpack("A0M", row[None]), rep.data[2016])[0],
+                        rtol=1e-13, atol=1e-14)
+    # f = -x0^2/2 - x0^4: the mixed stencil's diagonal steps 2h, so H00 = -1 - 8 h^2.
+    monkeypatch.setattr(power.posterior, "logpost",
+                        lambda arm, x, data: -0.5 * x[:, 0] ** 2 - x[:, 0] ** 4 - 0.5 * (x[:, 1:] ** 2).sum(axis=1))
+    h = np.finfo(np.float64).eps ** 0.25
+    H = power._hessian(None, np.zeros(17))
+    assert H[0, 0] == pytest.approx(-1 - 8 * h**2, rel=1e-6)
+    assert_allclose(H[1:, 1:], -np.eye(16), atol=1e-6)

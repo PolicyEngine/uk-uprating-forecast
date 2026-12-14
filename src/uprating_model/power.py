@@ -110,7 +110,11 @@ def _covariance(p, data, earlier, var_mu):
 
 
 def _hessian(data, x):
-    """Central second differences of the log posterior at x (power_choices.md item 8)."""
+    """Second differences of the log posterior at x (power_choices.md amendment A2).
+
+    Every entry, the diagonal included, takes the mixed stencil at x +- h_i e_i
+    +- h_j e_j, so a diagonal entry is the central second difference at 2 h_i.
+    """
     d = len(x)
     h = np.finfo(np.float64).eps ** 0.25 * np.maximum(1.0, np.abs(x))
     E = np.diag(h)
@@ -140,9 +144,19 @@ def _laplace(data, mode, seed):
     rows = pool((mode + (z / np.sqrt(np.maximum(w, floor))) @ Q.T)[None])
     if len(rows) < 2:
         raise ValueError("fewer than two Laplace draws below the spectral-radius cut")
-    means = np.stack([moments(params.unpack(ARM, row[None]), data)[0] for row in rows])
+    kept = params.unpack(ARM, rows)
     info = {"laplace_kept": len(rows), "hessian_floored": int(np.count_nonzero(w < floor))}
-    return params.unpack(ARM, rows), means.var(axis=0), info
+    return kept, _means(kept, data).var(axis=0), info
+
+
+def _means(p, data):
+    """Every draw's four predictive means (D, 4, 2) at once (REGISTRATION.md, A0M)."""
+    # The means do not depend on the scales; pass moments' scales for each draw.
+    nu = p["nu"]
+    q = _q(p, data["s"][-1], data["z_o"])[:, 0]
+    w = np.repeat((nu / (nu - 2))[:, None, None], 5, axis=2)
+    w[:, 0, 0] = (nu + q) / nu
+    return generator.gaussian_components(ARM, p, data, w)[0][:, 0]
 
 
 def _weights(earlier, C, residual, gap):
@@ -160,6 +174,8 @@ class Replication:
     def __init__(self, seed_ints, pool, s1993, modes=None):
         """Split streams once in registered order (REGISTRATION.md, Software and seeds)."""
         self.seed = list(map(int, seed_ints))
+        if not len(pool):
+            raise ValueError("the forward pool has no retained draws")
         truth, history, errors, plugin, self.mcmc = np.random.SeedSequence(self.seed).spawn(5)
         starts, draws, weights, laplace = plugin.spawn(4)
         self.index = int(np.random.default_rng(truth).integers(len(pool)))

@@ -89,6 +89,10 @@ def critical_value(statistic, se, m, centre=0.0, trigger=0.075, limit=0.05):
     """
     statistic = np.asarray(statistic, dtype=np.float64)
     se = np.asarray(se, dtype=np.float64)
+    if statistic.shape != se.shape or statistic.ndim != 1:
+        raise ValueError("expected statistic and se of the same shape (R,)")
+    if not (np.isfinite(statistic).all() and np.isfinite(se).all() and (se >= 0).all()):
+        raise ValueError("expected finite statistics and finite, nonnegative SEs")
     nominal = stats.t.ppf(LEVEL, 2 * m)
 
     def counts(c):
@@ -103,8 +107,15 @@ def critical_value(statistic, se, m, centre=0.0, trigger=0.075, limit=0.05):
     if max(shares.values()) <= trigger:
         return nominal, shares
     k = int(np.floor(limit * R))
-    below = (centre - statistic) / se  # interval wholly below centre iff c < below
-    above = (statistic - centre) / se
+    # Interval wholly below centre iff c < below. A zero-width interval at the
+    # centre is never on a side (distance -inf); one off the centre always is.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        below = np.where(se > 0, (centre - statistic) / se,
+                         np.where(statistic < centre, np.inf, -np.inf))
+        above = np.where(se > 0, (statistic - centre) / se,
+                         np.where(statistic > centre, np.inf, -np.inf))
+    if max(np.sort(below)[-(k + 1)], np.sort(above)[-(k + 1)]) == np.inf:
+        raise ValueError("more than the cap of zero-width intervals lie off the centre")
     # In exact arithmetic, with c at the (k+1)th largest value at most k values
     # lie strictly above it. Step up by ulps until the rebuilt intervals agree.
     c = float(max(np.sort(below)[-(k + 1)], np.sort(above)[-(k + 1)]))
