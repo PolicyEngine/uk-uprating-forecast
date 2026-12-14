@@ -1,0 +1,292 @@
+"""Synthetic checks for REGISTRATION.md, Simulation-based calibration."""
+
+import json
+import os
+import runpy
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from scripts import sbc as runner
+from uprating_model import params, sbc
+
+S0 = np.array([1.8, 3.7])
+
+
+@pytest.mark.parametrize("arm", sbc.ARMS)
+def test_simulation_moments(arm):
+    """Recover the lag equations and Student-t shock moments (REGISTRATION.md, Models)."""
+    nu = 12
+    theta = [0.4, -0.1, 0.2, 0.5, np.log(1.3), np.log(0.8), 0.35, np.log(nu - 2), 2, 4]
+    if arm == "A0M":
+        theta += [0.6, 0.8, 0.3, 0.7, np.log(0.7), np.log(1.1), -0.4]
+    p = {k: v[0] for k, v in params.unpack(arm, [theta]).items()}
+    data = sbc.simulate(arm, theta, 1993 + 100_000, S0, np.random.default_rng(50))
+    years, s, z = data["years"], data["s"], data["z"]
+    np.testing.assert_array_equal(s[0], S0)
+    assert s.shape == (100_000, 2) and z.shape == (99_999, 2)
+    assert data["z_o"].shape == (2,)
+    np.testing.assert_allclose(s.mean(axis=0), p["m"], atol=0.04)
+    x = s - p["m"]
+    phi = np.linalg.lstsq(x[:-1], x[1:], rcond=None)[0].T
+    np.testing.assert_allclose(phi, p["Phi"], atol=0.02)
+    u = x[1:] - x[:-1] @ p["Phi"].T
+    if arm == "A0":
+        assert np.isnan(z).all() and np.isnan(data["z_o"]).all()
+    else:
+        assert np.isfinite(z[:, 0]).all() and np.isfinite(data["z_o"]).all()
+        np.testing.assert_array_equal(np.isnan(z[:, 1]), years[1:] < 2002)
+        observed = years[1:] >= 2002
+        np.testing.assert_allclose(z[observed].mean(axis=0), p["m"], atol=0.04)
+        lag = x[:-1][observed]
+        reading = z[observed] - p["m"]
+        psi = np.linalg.lstsq(lag, reading, rcond=None)[0]
+        np.testing.assert_allclose(psi, np.diag(p["Psi"]), atol=0.02)
+        v = reading - lag * p["Psi"]
+        u = u[observed] - p["G"] * v
+        np.testing.assert_allclose(np.cov(v.T), nu / (nu - 2) * p["Sigma_v"], atol=0.04)
+        np.testing.assert_allclose(u.T @ v / len(u), 0, atol=0.025)
+
+        # Whitened squared norms are independent chi-squares times the same w.
+        # E[w²] / E[w]² = (nu - 2) / (nu - 4) within a year, 1 across years.
+        a = (np.linalg.solve(p["L"], u.T) ** 2).sum(axis=0)
+        b = (np.linalg.solve(p["Lv"], v.T) ** 2).sum(axis=0)
+        denominator = a.mean() * b.mean()
+        assert (a * b).mean() / denominator == pytest.approx(1.25, abs=0.08)
+        assert (a[1:] * b[:-1]).mean() / denominator == pytest.approx(1, abs=0.06)
+    np.testing.assert_allclose(np.cov(u.T), nu / (nu - 2) * p["Sigma"], atol=0.04)
+
+
+def test_readings_and_origin_in_draw_order():
+    """Check latent early earnings shocks and the fresh origin scale (REGISTRATION.md, Models)."""
+    rng = np.random.default_rng(19)
+    theta = params.prior_draw("A0M", rng, 1)[0]
+    p = {k: v[0] for k, v in params.unpack("A0M", theta[None, :]).items()}
+    data = sbc.simulate("A0M", theta, 2003, S0, np.random.default_rng(32))
+    np.testing.assert_array_equal(data["years"], np.arange(1993, 2003))
+    rng = np.random.default_rng(32)
+    for i, year in enumerate(range(1994, 2004)):
+        scale = np.sqrt(p["nu"] / rng.chisquare(p["nu"]))
+        lag = data["s"][i] - p["m"]
+        if year < 2003:
+            u = scale * (p["L"] @ rng.standard_normal(2))
+        v = scale * (p["Lv"] @ rng.standard_normal(2))
+        z = p["m"] + p["Psi"] * lag + v
+        if year == 2003:
+            np.testing.assert_allclose(data["z_o"], z)
+        else:
+            if year < 2002:
+                z[1] = np.nan
+            np.testing.assert_allclose(data["z"][i], z)
+            s = p["m"] + p["Phi"] @ lag + p["G"] * v + u
+            np.testing.assert_allclose(data["s"][i + 1], s)
+
+
+@pytest.mark.parametrize("first,second,miss", [
+    (99, None, False), (98, 99, False), (98, 90, True), (98, np.nan, True),
+])
+def test_streams_and_ess_rerun(monkeypatch, first, second, miss):
+    """Check each child stream on both runs (REGISTRATION.md, Software and seeds)."""
+    arm, origin = "A0M", 2004
+    seed = [20261204, 1, origin, 17, 1]
+    theta_ss, data_ss, fit_ss = np.random.SeedSequence(seed).spawn(3)
+    truth = params.prior_draw(arm, np.random.default_rng(theta_ss), 1)[0]
+    expected = sbc.simulate(arm, truth, origin, S0, np.random.default_rng(data_ss))
+    start_ss, *chains = fit_ss.spawn(5)
+    starts = params.prior_draw(arm, np.random.default_rng(start_ss), 4)
+    calls = []
+    simulate = sbc.simulate
+
+    def check_history(arm, theta, origin, s0, rng):
+        np.testing.assert_array_equal(theta, truth)
+        data = simulate(arm, theta, origin, s0, rng)
+        for k in ("s", "z", "z_o"):
+            np.testing.assert_array_equal(data[k], expected[k])
+        return data
+
+    def run(logpost, initial, chain_rngs, adapt, kept, thin):
+        calls.append((adapt, kept, thin))
+        np.testing.assert_array_equal(initial, starts)
+        for rng, child in zip(chain_rngs, chains, strict=True):
+            np.testing.assert_array_equal(rng.random(10), np.random.default_rng(child).random(10))
+        draws = np.broadcast_to(initial[:, None, :], (4, 25, len(truth)))
+        return SimpleNamespace(draws=draws, kept=kept, accept=np.full(4, 0.1))
+
+    def diagnostics(draws, names):
+        assert draws.shape == (4, 25, 17)
+        bulk = first if len(calls) == 1 else second
+        return {k: {"ess_bulk": bulk if k == names[-1] else 150} for k in names}
+
+    monkeypatch.setattr(sbc, "simulate", check_history)
+    monkeypatch.setattr(sbc.sampler, "run", run)
+    monkeypatch.setattr(sbc.diagnostics, "diagnostics", diagnostics)
+    record = sbc.replication(arm, origin, 17, S0, attempt=1)
+    assert calls == [(5000, 25000, 1)] + ([(5000, 100000, 1)] if second else [])
+    assert record["seed"] == seed and record["attempt"] == 1
+    assert record["rerun"] is (second is not None)
+    assert record["miss"] is miss
+    assert record["retained"] == 100 and len(record["ranks"]) == 17
+    if second is not None:
+        assert record["initial_ess_bulk"]["z_rho_v"] == first
+        assert record["ess_bulk"]["z_rho_v"] == (second if np.isfinite(second) else None)
+
+
+def test_ranks_and_bins():
+    """Check rejection, spacing and strict comparisons (REGISTRATION.md, Checks before any fit)."""
+    draws = np.zeros((4, 50, 10))
+    draws[:, :, 4:] = np.arange(200).reshape(4, 50, 1)
+    draws[0, :2, 0] = [0.98, -1]
+    # Surviving indices 2..199, hence selected indices 2, 4, ..., 198.
+    truth = np.array([0, 0, 0, 0, 2, 10, 12, 190, 192, 199])
+    ranks, retained = sbc.ranks("A0", truth, draws)
+    assert retained == 198
+    assert list(ranks.values()) == [0, 0, 0, 0, 0, 4, 5, 94, 95, 99]
+    for rank in range(100):
+        counts = sbc.histogram([rank])["histogram"]
+        assert sum(counts) == 1 and counts[rank // 5] == 1
+    for invalid in (-1, 100):
+        with pytest.raises(ValueError, match="ranks"):
+            sbc.histogram([invalid])
+    draws[:, :, 0] = 1
+    with pytest.raises(ValueError, match="no retained draws"):
+        sbc.ranks("A0", truth, draws)
+
+
+def test_gate_includes_misses():
+    """Check all 200 ranks including a second ESS miss (REGISTRATION.md, Checks before any fit)."""
+    names = params.names("A0")
+    rows = [
+        {"replication": r, "rerun": False, "ess_bulk": dict.fromkeys(names, 99),
+         "ranks": dict.fromkeys(names, r % 100)}
+        for r in range(200)
+    ]
+    uniform = sbc.gate("A0", rows)
+    assert uniform["passed"] and uniform["tolerance"]["min_p_value"] == 0.01 / 54
+    assert uniform["parameters"]["m_e"] == {"histogram": [10] * 20, "chi2": 0, "p_value": 1}
+    rows[1]["rerun"] = True
+    rows[1]["ess_bulk"]["phi_ec"] = 98.99
+    miss = sbc.gate("A0", rows)
+    assert not miss["passed"] and miss["misses"] == miss["reruns"] == [1]
+    assert miss["parameters"] == uniform["parameters"]
+    rows[1]["ess_bulk"]["phi_ec"] = 99
+    for row in rows:
+        row["ranks"]["m_e"] = 99
+    skew = sbc.gate("A0", rows)
+    assert not skew["passed"] and skew["misses"] == []
+    assert skew["parameters"]["m_e"]["chi2"] == 3800
+    assert skew["worst"] < 0.01 / 54
+    del rows[1]["ess_bulk"]["m_e"]
+    with pytest.raises(ValueError, match="bulk ESS"):
+        sbc.gate("A0", rows)
+
+
+@pytest.fixture
+def workers(monkeypatch):
+    """Keep synthetic CLI tests in one process (REGISTRATION.md, Checks before any fit)."""
+    sizes = []
+
+    def pool(max_workers, mp_context):
+        assert mp_context.get_start_method() == "spawn"
+        sizes.append(max_workers)
+        return ThreadPoolExecutor(max_workers=1)
+
+    monkeypatch.setattr(runner, "ProcessPoolExecutor", pool)
+    monkeypatch.setattr(runner, "_initial", lambda origin: S0)
+    monkeypatch.setattr(sbc, "ORIGINS", (2004, 2005))
+    return sizes
+
+
+def test_two_short_fits_and_resume(tmp_path, monkeypatch, workers):
+    """Run the sampler, save checkpoints and resume (REGISTRATION.md, Outputs)."""
+    out = tmp_path / "replications"
+    summary = tmp_path / "sbc.json"
+    monkeypatch.setattr(runner, "OUT", summary)
+    tl = {"file": str(tmp_path), "head": "abc"}
+    monkeypatch.setattr(runner.env, "check_triple_lock", lambda: tl)
+    revision = "abc"
+    monkeypatch.setattr(runner.subprocess, "check_output",
+                        lambda cmd, **kwargs: revision if cmd[1] == "rev-parse" else "")
+    monkeypatch.setattr(sbc, "ADAPT", 100)
+    monkeypatch.setattr(sbc, "KEPT", 200)
+    replication = sbc.replication
+    calls = []
+
+    def short_fit(arm, origin, r, s0, attempt):
+        calls.append(r)
+        return replication(arm, origin, r, s0, attempt, adapt=sbc.ADAPT, kept=sbc.KEPT)
+
+    monkeypatch.setattr(sbc, "replication", short_fit)
+    argv = ["--out", str(out), "--arms", "A0M", "--origins", "2004", "--reps"]
+    runner.main([*argv, "1"])
+    assert calls == [0]
+    revision = "def"
+    # An interrupted write must not count as a completed replication.
+    (out / "A0M-2004-1-a0.json.tmp").write_text("{", encoding="utf-8")
+    status = runner.main([*argv, "2"])
+    assert calls == [0, 1] and workers == [1, 1]
+    assert len(list(out.iterdir())) == 2
+    for r in range(2):
+        row = json.loads((out / f"A0M-2004-{r}-a0.json").read_text(encoding="utf-8"))
+        assert row["seed"] == [20261204, 1, 2004, r, 0]
+        assert len(row["accept"]) == 4 and row["retained"] <= 4 * row["kept"]
+        assert row["kept"] == (800 if row["rerun"] else 200)
+        assert row["ranks"].keys() == row["ess_bulk"].keys() == set(params.names("A0M"))
+        assert "draws" not in row and "theta" not in row
+    before = summary.read_text(encoding="utf-8")
+    assert str(tmp_path) not in before
+    report = json.loads(before)
+    assert not report["complete"] and report["passed"] is None
+    assert report["provenance"]["code"]["commit"] == "def"
+    assert [p["code"]["commit"] for p in report["provenance"]["fits"]] == ["abc", "def"]
+    assert set(report["provenance"]["software"]) == {"python", "numpy", "scipy"}
+    group = report["groups"]["A0M/2004"]
+    assert status == int(not group["passed"])
+    assert all(sum(p["histogram"]) == 2 for p in group["parameters"].values())
+    runner.main([*argv, "2"])
+    assert calls == [0, 1] and workers == [1, 1]
+    assert summary.read_text(encoding="utf-8") == before
+    path = out / "A0M-2004-1-a0.json"
+    with pytest.raises(ValueError, match="wrong SBC replication"):
+        runner._read(path, "A0M", 2004, 1, 1)
+    monkeypatch.setattr(sbc, "KEPT", 25_000)
+    with pytest.raises(ValueError, match="chain lengths"):
+        runner._read(path, "A0M", 2004, 1, 0)
+
+
+def test_full_gate_progress_and_worker_cap(tmp_path, monkeypatch, workers, capsys):
+    """Exercise all 54 histograms using fake ranks (REGISTRATION.md, Checks before any fit)."""
+    def uniform(arm, origin, r, s0, attempt):
+        assert attempt == 1
+        names = params.names(arm)
+        return {
+            "arm": arm, "origin": origin, "replication": r, "rerun": r == 10,
+            "ranks": dict.fromkeys(names, r % 100), "ess_bulk": dict.fromkeys(names, 99),
+        }
+
+    monkeypatch.setattr(sbc, "replication", uniform)
+    monkeypatch.setattr(runner, "_write", lambda path, row: None)
+    argv = ["--out", str(tmp_path)]
+    assert runner._arguments(argv).workers == 4
+    assert runner._arguments([*argv, "--workers", "2"]).workers == 2
+    args = runner._arguments([*argv, "--workers", "12", "--attempt", "1"])
+    report = runner._run(args, {})
+    assert workers == [4]
+    assert report["complete"] and report["passed"]
+    assert sum(len(g["parameters"]) for g in report["groups"].values()) == 54
+    progress = capsys.readouterr().out.splitlines()
+    for arm in sbc.ARMS:
+        for origin in sbc.ORIGINS:
+            assert report["groups"][f"{arm}/{origin}"]["reruns"] == [10]
+            for n in range(20, 201, 20):
+                assert f"{arm} {origin}  {n}/200" in progress
+
+
+def test_worker_thread_limits(monkeypatch):
+    """Check worker startup overrides inherited values (REGISTRATION.md, Software and seeds)."""
+    variables = ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS")
+    for name in variables:
+        monkeypatch.setenv(name, "8")
+    runpy.run_path(runner.__file__, run_name="__mp_main__")
+    assert all(os.environ[name] == "1" for name in variables)
