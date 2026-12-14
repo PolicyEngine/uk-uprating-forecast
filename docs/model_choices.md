@@ -17,7 +17,7 @@ the registration's words it reads and the reading we take. A later change to any
 4. **The starting stream.** Each fit's `SeedSequence` spawns five streams: the first draws the four
    starting points (prior draws with spectral radius below 0.98, by rejection), and the other four run
    one chain each. A rerun with four times the chain length uses the same five streams.
-5. **Proposal before covariance adaptation starts.** For the first 2d adaptation iterations each chain
+5. **Proposal before covariance adaptation starts** (replaced on 14 December; see Amendments). For the first 2d adaptation iterations each chain
    proposes from a fixed diagonal covariance, which the sampler's code states, scaled by its
    Robbins–Monro factor; from iteration 2d it uses its own running covariance (Haario-type).
 6. **Unit gate 3's cases.** "In the 4- and 3-component cases and with the z(o) term": we run each data
@@ -63,3 +63,37 @@ date; after that, in `data/DEVIATIONS.md`.
   variance, the diagonal of C, by n(T); off-diagonal terms are dropped.
 - **Unit gate 6's survey reading.** Gate 6 runs on each data set with that origin's survey value
   z_S(o) from the compiled table, at the fixed θ its code states.
+
+*14 December 2026, still before any registered fit.* No arm fit, sampler validation fit or SBC replication
+on a registered seed has run, and no fit of any kind has run on real data.
+
+- **Item 5, replaced: how the sampler adapts.** Pilot fits on simulated data, on seeds outside the
+  registered list, showed that the adaptation as first built (each chain's own running covariance over
+  its whole history from iteration 2d) leaves chains unconverged when they start from prior draws. In
+  SBC's configuration (5,000 adaptation and 25,000 kept iterations) bulk ESS fell below 99 in 29 of 32
+  A0 and A0M pilot replications, and A0M reached R-hat 1.9 even in the arm fits' configuration (20,000
+  and 100,000). One run per case showed a single posterior mode and the cause in the adaptation: the
+  frozen covariance carried the starting transient, and the last covariance update fell on the last
+  adaptation iteration, after the scale was tuned. The sampler now adapts as follows. It starts with
+  Cholesky factor 0.002 I, scaled by the Robbins–Monro factor (starting at 2.38/√d). From proposal 2d,
+  after every 50 proposals up to proposal A − floor(A/10), A the adaptation length, the four chains
+  share one factor: the Cholesky factor of the sample covariance of all four chains' states pooled over
+  the latest quarter of the adaptation so far (states floor(3t/4) to t, repeats included), shrunk towards
+  10⁻³ I with weight 5/(n + 5) for n pooled states. Each chain keeps its own Robbins–Monro scale, with
+  step k^−0.6, k counting proposals since the last covariance update, so the last tenth of the
+  adaptation tunes each chain's scale to the frozen covariance. The registration's terms do not change:
+  random-walk Metropolis on the same scales, Haario-type covariance adaptation (here pooled across
+  chains, as in Craiu, Rosenthal and Yang 2009), scale tuned to acceptance 0.234, the same adaptation
+  and kept lengths, prior-draw starts, seeds and rules. We chose among four variants on the eleven
+  slowest replications of a first pilot stream and confirmed the choice on a second stream it was not
+  tuned on: 800 replications in SBC's registered configuration had 2 reruns, no miss after rerun and no
+  rank histogram near failing (smallest p 0.024 against 0.01/54). In the arm fits' configuration, ten
+  simulated A0M histories at each of the 2010 and 2022 origins and ten S5 histories met the convergence
+  gate (R-hat at most 1.002, bulk and tail ESS at least 2,972, acceptance 0.171–0.276), and four
+  simulated B1-shaped data sets in the validation configuration reached bulk and tail ESS of at least
+  17,122 with no extension.
+- **SBC's streams.** Each replication's `SeedSequence` [20261204, arm, origin, replication, attempt]
+  spawns three streams in order: the first draws the true θ, its truncated-prior rejections included;
+  the second simulates the history; the third spawns item 4's five fit streams. The ESS rerun rebuilds
+  all three from the same root, so it refits the same history from the same starts with four times the
+  kept iterations.

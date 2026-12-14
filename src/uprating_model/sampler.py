@@ -45,34 +45,49 @@ def _step(logpost, theta, logp, jump, log_u):
     return moved, log_ratio
 
 
-def _adapt(logpost, theta, logp, chain_rngs, adapt, target):
-    """Tune each chain and return its frozen scaled factor (REGISTRATION.md, Fitting).
+BLOCK = 50
+"""Proposals between updates of the shared adaptive covariance."""
 
-    Start with factor 0.002 I on the unconstrained scale so early proposals
-    can span all directions before the switch. From proposal 2d onwards
-    use the sample covariance of the initial state and all preceding
-    adaptation states, including repeats. The ridge only enters the factorisation.
+
+def _adapt(logpost, theta, logp, chain_rngs, adapt, target):
+    """Tune the chains and return their frozen scaled factors (REGISTRATION.md, Fitting).
+
+    Start with factor 0.002 I on the unconstrained scale. From proposal 2d
+    onwards, after every BLOCK proposals up to proposal adapt - floor(adapt/10),
+    replace the factor that all chains share with the Cholesky factor of the
+    sample covariance of every chain's states, pooled, over the latest quarter
+    of the adaptation so far (states floor(3t/4) to t, repeats included),
+    shrunk towards 1e-3 I with weight 5/(n + 5) for n pooled states. Each chain
+    tunes its own scale by Robbins-Monro with step k^-0.6, where k counts
+    proposals since the last covariance update (or since the start), so the
+    final tenth tunes the scale to the frozen covariance alone. Pooling the
+    chains (inter-chain adaptation, Craiu, Rosenthal and Yang 2009) and the
+    recent window keep the starting transient out of the frozen proposal. The
+    ridge only enters the factorisation.
     """
     chains, d = theta.shape
-    mean = theta.copy()
-    scatter = np.zeros((chains, d, d))
+    history = np.empty((adapt + 1, chains, d))
+    history[0] = theta
     ridge = 1e-10 * np.eye(d)
-    factor = np.broadcast_to(0.002 * np.eye(d), scatter.shape)
+    factor = 0.002 * np.eye(d)
     log_scale = np.full(chains, np.log(2.38 / np.sqrt(d)))
     epsilon, log_u = _noise(chain_rngs, adapt, d)
+    last_update = adapt - adapt // 10
+    since = 0
     for t in range(1, adapt + 1):
-        jump = np.einsum("cij,cj->ci", factor, epsilon[t - 1])
-        jump *= np.exp(log_scale)[:, None]
+        jump = (epsilon[t - 1] @ factor.T) * np.exp(log_scale)[:, None]
         _, log_ratio = _step(logpost, theta, logp, jump, log_u[t - 1])
         probability = np.exp(np.minimum(0.0, log_ratio))
-        log_scale += t ** -0.6 * (probability - target)
-
-        delta = theta - mean
-        mean += delta / (t + 1)
-        scatter += delta[:, :, None] * (theta - mean)[:, None, :]
-        if t + 1 >= 2 * d:
-            factor = np.linalg.cholesky(scatter / t + ridge)
-    return factor * np.exp(log_scale)[:, None, None]
+        log_scale += (t - since) ** -0.6 * (probability - target)
+        history[t] = theta
+        if t >= 2 * d and t % BLOCK == 0 and t <= last_update:
+            pooled = history[3 * t // 4:t + 1].reshape(-1, d)
+            n = len(pooled)
+            covariance = np.atleast_2d(np.cov(pooled, rowvar=False))
+            shrunk = n / (n + 5) * covariance + 1e-3 * 5 / (n + 5) * np.eye(d)
+            factor = np.linalg.cholesky(shrunk + ridge)
+            since = t - 1
+    return factor[None] * np.exp(log_scale)[:, None, None]
 
 
 def _frozen_samples(logpost, theta, logp, chain_rngs, factor):

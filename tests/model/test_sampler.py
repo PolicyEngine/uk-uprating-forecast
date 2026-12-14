@@ -101,14 +101,48 @@ def test_batched_calls_and_kept_acceptance():
     np.testing.assert_array_equal(fit.accept, moved.any(axis=2).mean(axis=1))
 
 
-def test_chains_adapt_independently():
+def test_chains_share_pooled_covariance_and_own_scales():
+    from uprating_model import sampler
+
+    cov = np.array([[1.0, 0.8, 0.0], [0.8, 1.0, 0.3], [0.0, 0.3, 2.0]])
+    precision = np.linalg.inv(cov)
+
+    def logpost(x):
+        return -0.5 * np.einsum("ci,ij,cj->c", x, precision, x)
+
+    theta = np.zeros((4, 3))
+    rngs = fit_streams([33])[1:]
+    factors = sampler._adapt(logpost, theta, logpost(theta), rngs, 4000, 0.234)
+    shapes = factors / factors[:, :1, :1]
+    np.testing.assert_allclose(shapes, np.broadcast_to(shapes[0], shapes.shape))
+    learned = factors[0] @ factors[0].T
+    learned *= cov[0, 0] / learned[0, 0]
+    np.testing.assert_allclose(learned, cov, atol=0.25)
+
+
+def test_adaptation_drops_a_distant_start():
+    from uprating_model import diagnostics
+
+    def logpost(x):
+        return -0.5 * (x * x).sum(axis=1)
+
+    starts = np.zeros((4, 6))
+    starts[0] = 40.0
+    fit = run(logpost, starts, fit_streams([34])[1:], adapt=3000, kept=6000, thin=1)
+    worst = max(d["rhat"] for d in diagnostics.diagnostics(fit.draws, list("abcdef")).values())
+    assert worst < 1.02
+    assert np.all((fit.accept > 0.15) & (fit.accept < 0.4))
+
+
+def test_chains_after_the_freeze_run_on_their_own_streams():
     def logpost(x):
         return -0.5 * (x * x).sum(axis=1)
 
     starts = np.zeros((4, 5))
-    a = run(logpost, starts, fit_streams([31])[1:], adapt=500, kept=300, thin=1)
+    a = run(logpost, starts, fit_streams([31])[1:], adapt=10, kept=300, thin=1)
     starts[0] = 2
-    b = run(logpost, starts, fit_streams([31])[1:], adapt=500, kept=300, thin=1)
+    b = run(logpost, starts, fit_streams([31])[1:], adapt=10, kept=300, thin=1)
+    # With fewer than 2d adaptation proposals no covariance update pools the chains.
     assert not np.array_equal(a.draws[0], b.draws[0])
     np.testing.assert_array_equal(a.draws[1:], b.draws[1:])
     np.testing.assert_array_equal(a.accept[1:], b.accept[1:])
