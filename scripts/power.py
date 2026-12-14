@@ -66,9 +66,24 @@ def _unpack(row):
     return {**row, "modes": modes.reshape(stored["shape"]).tolist()}
 
 
+def _digest(record):
+    """SHA-256 of a record's canonical JSON (REGISTRATION.md, Outputs)."""
+    canonical = json.dumps(record, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def seal(record):
+    """Add the checksum every checkpoint is read back against (REGISTRATION.md, Outputs)."""
+    record = {k: v for k, v in record.items() if k != "sha256"}
+    return {**record, "sha256": _digest(record)}
+
+
 def load(path):
-    """The decoded replications of one checkpoint (REGISTRATION.md, Outputs)."""
-    return [_unpack(row) for row in json.loads(Path(path).read_text(encoding="utf-8"))["rows"]]
+    """The decoded replications of one sealed checkpoint (REGISTRATION.md, Outputs)."""
+    record = json.loads(Path(path).read_text(encoding="utf-8"))
+    if record.pop("sha256", None) != _digest(record):
+        raise ValueError(f"checksum mismatch in {path}")
+    return [_unpack(row) for row in record["rows"]]
 
 
 def _pool(path, digest):
@@ -95,8 +110,15 @@ def _forward(directory):
     provenance = fit_forward._provenance()
     path = directory / "forward-A0M.npy"
     record = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
-    if record.get("passed") is not True:
+    if record.get("passed") is not True or record.get("usable", True) is not True:
         raise ValueError("the forward fit did not pass the convergence gate")
+    if record.get("seed") != seeds.arm_fit(2026, power.ARM, 0):
+        raise ValueError("the forward record is not the registered forward fit's seed")
+    # The forward fit and this run must share code, inputs, software and frozen modules.
+    fitted = record.get("provenance") or {}
+    if (runs.identity(fitted) != runs.identity(provenance)
+            or fitted.get("frozen") != provenance["frozen"]):
+        raise ValueError("the forward fit's provenance differs from this checkout's")
     digest = record["draws_sha256"]
     pool = _pool(path, digest)
     if record.get("retained", len(pool)) != len(pool):
@@ -294,8 +316,10 @@ class _Run:
     executor: ProcessPoolExecutor
 
     def _read(self, path, key):
-        """Refuse a misfiled or incompatible checkpoint (REGISTRATION.md, On failure)."""
-        row = json.loads(path.read_text(encoding="utf-8"))
+        """Refuse a changed, misfiled or incompatible checkpoint (REGISTRATION.md, On failure)."""
+        row = json.loads(self._inside(path).read_text(encoding="utf-8"))
+        if row.pop("sha256", None) != _digest(row):
+            raise ValueError(f"checksum mismatch in {path}")
         if runs.identity(row.pop("provenance")) != runs.identity(self.provenance):
             raise ValueError(f"provenance changed in {path}")
         if row.pop("run") != self.run or any(row[k] != v for k, v in key.items()):
@@ -303,17 +327,24 @@ class _Run:
         return row
 
     def _write(self, path, row):
-        """Replace only whole records (REGISTRATION.md, Outputs)."""
-        runs.write(path, {**row, "run": self.run, "provenance": self.provenance})
+        """Replace only whole, sealed records (REGISTRATION.md, Outputs)."""
+        runs.write(self._inside(path), seal({**row, "run": self.run, "provenance": self.provenance}))
 
     def _directory(self, iid):
         """Separate the two sets of results (REGISTRATION.md, Sensitivities)."""
         return self.out / "iid" if iid else self.out
 
+    def _inside(self, path):
+        """Refuse a path that resolves outside --out (REGISTRATION.md, Outputs)."""
+        if not path.resolve().is_relative_to(self.out.resolve()):
+            raise ValueError(f"{path} resolves outside {self.out}")
+        return path
+
     def _rows(self, kind, group, count, form=None, lam=None, iid=False, original=None):
         """Dispatch missing jobs and restore replication order (REGISTRATION.md, Software and seeds)."""
         directory = self._directory(iid) / f"{kind}-{group}"
         directory.mkdir(parents=True, exist_ok=True)
+        self._inside(directory)
         seed = seeds.lambda_search if kind == "search" else seeds.power
         keys = [{"kind": kind, "seed": seed(group, r), "form": form, "lambda": lam, "iid": iid}
                 for r in range(count)]
