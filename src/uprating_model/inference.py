@@ -90,15 +90,29 @@ def critical_value(statistic, se, m, centre=0.0, trigger=0.075, limit=0.05):
     statistic = np.asarray(statistic, dtype=np.float64)
     se = np.asarray(se, dtype=np.float64)
     nominal = stats.t.ppf(LEVEL, 2 * m)
-    below = (centre - statistic) / se  # interval wholly below centre iff c < below
-    above = (statistic - centre) / se
-    shares = {"improves": float(np.mean(below > nominal)), "scored worse": float(np.mean(above > nominal))}
+
+    def counts(c):
+        # Rebuild the intervals exactly as summary does at kappa(c, m), so the
+        # cap holds for the verdicts themselves, rounding included.
+        half = kappa(c, m) * nominal * se
+        return (int(np.count_nonzero(statistic + half < centre)),
+                int(np.count_nonzero(statistic - half > centre)))
+
+    R = len(statistic)
+    shares = dict(zip(VERDICTS[:2], (n / R for n in counts(nominal))))
     if max(shares.values()) <= trigger:
         return nominal, shares
-    k = int(np.floor(limit * len(statistic)))
-    # With c at the (k+1)th largest value, at most k values lie strictly above it.
-    c = max(np.sort(below)[-(k + 1)], np.sort(above)[-(k + 1)])
-    return float(c), shares
+    k = int(np.floor(limit * R))
+    below = (centre - statistic) / se  # interval wholly below centre iff c < below
+    above = (statistic - centre) / se
+    # In exact arithmetic, with c at the (k+1)th largest value at most k values
+    # lie strictly above it. Step up by ulps until the rebuilt intervals agree.
+    c = float(max(np.sort(below)[-(k + 1)], np.sort(above)[-(k + 1)]))
+    for _ in range(64):
+        if max(counts(c)) <= k:
+            return c, shares
+        c = float(np.nextafter(c, np.inf))
+    raise ArithmeticError("calibrated intervals still exceed the cap after 64 ulps")
 
 
 def kappa(c_star, m):
