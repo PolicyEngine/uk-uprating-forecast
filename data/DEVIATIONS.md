@@ -1,4 +1,4 @@
-# Deviations from the registration in the data step
+# Deviations from the registration
 
 Each entry says what the registration required, what happened, and how we contained it. The paper's
 deviations list repeats every entry.
@@ -74,3 +74,23 @@ deviations list repeats every entry.
   September–November readings for 2001–2008) carry the label "earliest available, not real time". The
   registration gave the 2005 series only as an example, and under either reading no pre-2010 value is real
   time.
+
+## 6. Power simulation: β's error covariance in the plug-in pipeline carries parameter spread
+
+- **Required.** Power simulation: "Each replication uses plug-in estimation (posterior mode, Gaussian
+  shocks, 2,000 draws per cell)", with the limit that "plug-in estimation omits parameter uncertainty, so
+  C, the error covariance in β's likelihood, is smaller and β learns faster than in the real pipeline".
+  A2 and A2M define C as the mean of C_d over an origin's draws plus each cell's var μ.
+- **What happened.** At a single draw, C is singular from the 2015 origin, not just smaller. For
+  adjacent origins scoring the same target, the error differences at h = 2, 3 and 4 are rows of
+  Φ^(h − 1) applied to the same two shocks, and the Cayley–Hamilton theorem makes them dependent at any
+  one Φ. The residuals, which come from a different mode at each origin, do not satisfy those
+  constraints, so β's closed-form update is undefined. The code review of the power simulation found
+  this on synthetic data, before any fit on this paper's series.
+- **Containment.** On 14 December 2026, before the data-generating fit, any power replication or any
+  score, `docs/power_choices.md` amendment A2 replaced item 8. The plug-in keeps the mode for its
+  predictive draws and their mean, and builds C in its registered form over 500 draws from the Laplace
+  approximation about each mode. A pilot on synthetic data compared six treatments of C with the
+  registered MCMC pipeline on the same synthetic histories. The Laplace C tracked it best: test-B Δ̄
+  correlations of 0.978 and 0.997, the same sign in 20 of 20 replications, and β posterior SDs 0.93 to
+  0.96 of MCMC's. The plug-in check, run as registered, measures what remains of the approximation.
