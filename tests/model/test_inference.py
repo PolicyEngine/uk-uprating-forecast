@@ -129,3 +129,16 @@ def test_critical_value_with_zero_width_intervals():
     width = np.concatenate([np.zeros(40), np.ones(460)])
     with pytest.raises(ValueError, match="zero-width"):
         inference.critical_value(off * 50, width, 2)
+
+
+def test_critical_value_with_mixed_width_ties():
+    """Rounded ties may still count, never past the cap (power_choices.md A3)."""
+    m, centre = 2, 0.2
+    t = stats.t.ppf(0.95, 2 * m)
+    se = np.r_[1.0, np.full(37, 0.25), np.ones(462)]
+    x = np.r_[centre + 2 * t * se[:38], np.full(462, centre)]
+    c, shares = inference.critical_value(x, se, m, centre)
+    assert shares["improves"] == 0 and shares["scored worse"] == pytest.approx(38 / 500)
+    assert c == pytest.approx(2 * t, rel=1e-14)
+    half = inference.kappa(c, m) * t * se
+    assert np.count_nonzero(x - half > centre) <= 25 and np.count_nonzero(x + half < centre) == 0

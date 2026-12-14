@@ -31,7 +31,7 @@ from pathlib import Path
 
 import numpy as np
 
-from uprating_model import env, inference, params, power, runs, seeds
+from uprating_model import env, inference, inputs, params, power, runs, seeds
 
 if __package__:
     from . import fit_forward
@@ -110,7 +110,7 @@ def _forward(directory):
     provenance = fit_forward._provenance()
     path = directory / "forward-A0M.npy"
     record = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
-    if record.get("passed") is not True or record.get("usable", True) is not True:
+    if record.get("passed") is not True or record.get("usable") is not True:
         raise ValueError("the forward fit did not pass the convergence gate")
     if record.get("seed") != seeds.arm_fit(2026, power.ARM, 0):
         raise ValueError("the forward record is not the registered forward fit's seed")
@@ -129,6 +129,10 @@ def _forward(directory):
     initial = np.asarray(record["s1993"], dtype=np.float64)
     if initial.shape != (2,) or not np.isfinite(initial).all():
         raise ValueError("expected a finite forward s1993 pair")
+    # The pair conditions every replication: take it from the verified inputs, not the record alone.
+    verified = inputs.arm_data(2026, "as_published", forward=True)["s"][0]
+    if not np.array_equal(initial, np.asarray(verified, dtype=np.float64)):
+        raise ValueError("the forward record's s(1993) differs from the inputs'")
     # runs.identity includes inputs and conditioning in every checkpoint comparison.
     provenance["inputs"].update(forward_sha256=digest, pool_size=len(pool),
                                 frozen=provenance.pop("frozen"))
@@ -216,6 +220,7 @@ def _modes(rows):
         "spectral_radius_ge_098": sum(m["spectral_radius"] >= 0.98 for m in modes),
         "laplace_kept_min": min(kept), "laplace_kept_median": float(np.median(kept)),
         "laplace_extended": sum(m["laplace_blocks"] > 1 for m in modes),
+        "laplace_blocks_max": max(m["laplace_blocks"] for m in modes),
         "laplace_uncut": sum(m["laplace_uncut"] for m in modes),
         "hessian_floored": sum(m["hessian_floored"] for m in modes),
     }
@@ -344,7 +349,7 @@ class _Run:
 
     def _rows(self, kind, group, count, form=None, lam=None, iid=False, original=None):
         """Dispatch missing jobs and restore replication order (REGISTRATION.md, Software and seeds)."""
-        directory = self._directory(iid) / f"{kind}-{group}"
+        directory = self._inside(self._directory(iid) / f"{kind}-{group}")
         directory.mkdir(parents=True, exist_ok=True)
         self._inside(directory)
         seed = seeds.lambda_search if kind == "search" else seeds.power
@@ -493,6 +498,11 @@ def main(argv=None):
     forward, provenance = _forward(args.forward.resolve())
     seeds.assert_unique(seeds.all_registered())
     out = args.out.resolve()
+    # runs.claim opens .lock and reads RUN.json: refuse either if it leads outside --out.
+    for name in (".lock", "RUN.json"):
+        target = out / name
+        if target.is_symlink() or (target.exists() and not target.resolve().is_relative_to(out)):
+            raise ValueError(f"{target} resolves outside {out}")
     run = runs.claim(out, "power", provenance, ROOT)
     executor = ProcessPoolExecutor(
         max_workers=min(args.workers, MAX_WORKERS), mp_context=multiprocessing.get_context("spawn"),

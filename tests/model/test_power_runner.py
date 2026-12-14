@@ -4,14 +4,14 @@ import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
 from functools import partial
-from time import perf_counter, sleep
+from time import perf_counter
 
 import numpy as np
 import pytest
 
 from scripts import fit_forward
 from scripts import power as runner
-from uprating_model import arms, diagnostics, env, frozen, inference, params, power, runs, seeds
+from uprating_model import arms, diagnostics, env, frozen, inference, inputs, params, power, runs, seeds
 
 
 def _read(path):
@@ -47,6 +47,8 @@ def job(tmp_path, monkeypatch):
     """Use one process and unregistered streams (REGISTRATION.md, Software and seeds)."""
     forward, out = tmp_path / "forward", tmp_path / "out"
     monkeypatch.setattr(env, "inputs_digest", lambda root: "synthetic")
+    monkeypatch.setattr(inputs, "arm_data", lambda origin, vintage, forward=False, **k: {
+        "s": np.array([[1.4, 3.6], [1.5, 3.7]])})
     monkeypatch.setattr(env, "check_triple_lock", lambda: {"head": "test", "module": "test"})
     monkeypatch.setattr(seeds, "lambda_search", lambda g, r: [94, g, r])
     monkeypatch.setattr(seeds, "power", lambda s, r: [95, s, r])
@@ -133,8 +135,8 @@ def controlled(monkeypatch):
         def record(self):
             info = {int(o): {"success": None if self.replay else i != 0,
                              "spectral_radius": 0.98 if i == 1 else 0.7,
-                             "laplace_kept": 5 + i, "laplace_blocks": 2 if i == 3 else 1,
-                             "laplace_uncut": i == 4, "hessian_floored": i == 2}
+                             "laplace_kept": 5 + i, "laplace_blocks": {3: 2, 5: 20}.get(i, 1),
+                             "laplace_uncut": i == 5, "hessian_floored": i == 2}
                     for i, o in enumerate(inference.ORIGINS)}
             return {"seed": self.seed, "index": 0, "modes": [self.seed], "mode_info": info}
 
@@ -226,8 +228,8 @@ def test_resume_search_scenario_and_all_phases(job, controlled, monkeypatch):
     assert summary["iid"]["searches"]["0"]["lambda"] != log["lambda"]
     assert summary["searches"]["0"]["modes"] == {
         "count": 78, "optimiser_misses": 6, "spectral_radius_ge_098": 6,
-        "laplace_kept_min": 5, "laplace_kept_median": 11, "laplace_extended": 6,
-        "laplace_uncut": 6, "hessian_floored": 6,
+        "laplace_kept_min": 5, "laplace_kept_median": 11, "laplace_extended": 12,
+        "laplace_blocks_max": 20, "laplace_uncut": 6, "hessian_floored": 6,
     }
     for block, root in ((summary, out), (summary["iid"], out / "iid")):
         null = [_row(root / "scenario-0" / f"{r}.json") for r in range(4)]
@@ -306,7 +308,12 @@ def test_forward_checks_and_checkpoint_identity(job, controlled, monkeypatch):
     path = directory / "forward-A0M.json"
     original = _read(path)
     old = {**original["provenance"], "inputs": {"digest": "an older input set"}}
+    without = {k: v for k, v in original.items() if k != "usable"}
+    runs.write(path, without)
+    with pytest.raises(ValueError, match="gate"):
+        runner.main(argv)
     for change, error in (({"passed": False}, "gate"), ({"usable": False}, "gate"),
+                          ({"s1993": [1.3, 3.6]}, r"s\(1993\)"),
                           ({"draws_sha256": "wrong"}, "SHA-256"), ({"retained": 8}, "retained"),
                           ({"seed": [93, 2026, 1, 1]}, "seed"), ({"provenance": old}, "provenance differs")):
         runs.write(path, {**original, **change})
@@ -319,9 +326,6 @@ def test_forward_checks_and_checkpoint_identity(job, controlled, monkeypatch):
         m.setattr(env, "code_digest", lambda root: "changed")
         with pytest.raises(ValueError, match="provenance"):
             runner.main(argv)
-    runs.write(path, {**original, "s1993": [1.3, 3.6]})
-    with pytest.raises(ValueError, match="provenance"):
-        runner.main(argv)
     _synthetic(directory, offset=0.01)
     with pytest.raises(ValueError, match="provenance"):
         runner.main(argv)
@@ -330,11 +334,14 @@ def test_forward_checks_and_checkpoint_identity(job, controlled, monkeypatch):
     row = _read(first)
     stored = row["rows"][0]
     runs.write(first, {**row, "rows": [{**stored, "index": stored["index"] + 1}]})
-    with pytest.raises(ValueError, match="checksum"):
+    with pytest.raises(ValueError, match="checksum mismatch in .*search-0/0.json"):
         runner.main(argv)
+    with pytest.raises(ValueError, match="checksum"):
+        runner.load(first)
+    runs.write(first, row)
     log = _read(out / "search-0.json")
     runs.write(out / "search-0.json", {**log, "steps": [{**log["steps"][0], "value": 0.5}]})
-    with pytest.raises(ValueError, match="checksum"):
+    with pytest.raises(ValueError, match="checksum mismatch in .*search-0.json"):
         runner.main(argv)
     runs.write(out / "search-0.json", log)
     runs.write(first, runner.seal({**row, "provenance": {}}))
@@ -350,6 +357,18 @@ def test_forward_checks_and_checkpoint_identity(job, controlled, monkeypatch):
     with pytest.raises(ValueError, match="outside"):
         runner.main(argv)
     assert not any(elsewhere.iterdir())
+    # runs.claim's own files: a dangling .lock link or a linked RUN.json is refused before use.
+    fresh = out.parent / "fresh"
+    fresh.mkdir()
+    (fresh / ".lock").symlink_to(elsewhere / "planted")
+    with pytest.raises(ValueError, match="outside"):
+        runner.main([*argv, "--out", str(fresh)])
+    assert not (elsewhere / "planted").exists()
+    (fresh / ".lock").unlink()
+    (elsewhere / "RUN.json").write_text("{}")
+    (fresh / "RUN.json").symlink_to(elsewhere / "RUN.json")
+    with pytest.raises(ValueError, match="outside"):
+        runner.main([*argv, "--out", str(fresh)])
     with pytest.raises(ValueError, match="outside data/"):
         runner.main([*argv, "--out", str(runner.ROOT / "data" / "power-test")])
 
@@ -400,13 +419,6 @@ def test_chunks_complete_out_of_order_and_resume(job, controlled, monkeypatch):
     """A chunk is written only when all its rows finish, whatever their order (REGISTRATION.md, Outputs)."""
     directory, out, _ = job
     monkeypatch.setattr(runner, "CHUNK", 3)
-    simulate = runner._simulate
-
-    def late_first(forward, key, saved):
-        # Later replications finish first: 3, 2, 1, 0.
-        sleep(0.05 * (3 - key["seed"][2]))
-        return simulate(forward, key, saved)
-
     write = runs.write
 
     def stop_after_tail(path, record):
@@ -416,9 +428,10 @@ def test_chunks_complete_out_of_order_and_resume(job, controlled, monkeypatch):
 
     forward, provenance = runner._forward(directory)
     run = runs.claim(out, "power", provenance, runner.ROOT)
-    with ThreadPoolExecutor(max_workers=4) as executor:
+    with ThreadPoolExecutor(max_workers=4) as executor, monkeypatch.context() as order:
+        # Replications finish in reverse: the tail chunk [3] completes before [0, 1, 2].
+        order.setattr(runner, "as_completed", lambda pending: sorted(pending, key=pending.get, reverse=True))
         task = runner._Run(out, run, provenance, forward, executor)
-        monkeypatch.setattr(runner, "_simulate", late_first)
         with monkeypatch.context() as m:
             m.setattr(runs, "write", stop_after_tail)
             with pytest.raises(InterruptedError):
@@ -427,7 +440,6 @@ def test_chunks_complete_out_of_order_and_resume(job, controlled, monkeypatch):
         resumed = task._rows("scenario", 3, 4, "oracle", 0.25)
     clean = out.parent / "ordered"
     run = runs.claim(clean, "power", provenance, runner.ROOT)
-    monkeypatch.setattr(runner, "_simulate", simulate)
     with ThreadPoolExecutor(max_workers=1) as executor:
         ordered = runner._Run(clean, run, provenance, forward, executor)._rows("scenario", 3, 4, "oracle", 0.25)
     assert [r["delta"] for r in resumed] == [r["delta"] for r in ordered]

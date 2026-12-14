@@ -154,8 +154,9 @@ fit, any arm fit on this paper's series, any power replication or any score.*
   `data/DEVIATIONS.md` records this change.
 - **A3 (item 12).** c* is the smallest critical value at which the intervals, as the inference code
   builds them at κ = c*/t(4, 0.95), count at most 25 a side. The exact value, the 26th largest
-  studentised distance, is stepped up by one unit in the last place until floating-point rounding puts
-  no tied record across the cut. Without the step, records tied at the cutoff could count. The
+  studentised distance, is stepped up one unit in the last place at a time until the rebuilt intervals
+  count at most 25 a side. Without the step, rounding could push records tied at the cutoff past the
+  cap. A tied record that rounding puts across the cut can still count while the cap holds. The
   independent reference tests found this.
 - **A4 (item 15).** In the plug-in check, the base form's forecaster is centred on the MCMC arm's own
   predictive mean, f = μ̂ + λ₀ (y − μ̂) + e, with the same e. The oracle form is unchanged. The null is
@@ -170,7 +171,9 @@ fit, any arm fit on this paper's series, any power replication or any score.*
   of 500 continue the same stream until 50 are kept or 20 blocks (10,000 draws) are drawn, and C uses
   every kept draw. If fewer than two are then kept, C uses the first 500 draws without the cut; at
   horizons of four years or less their predictive means and covariances stay finite. Each origin
-  records the blocks drawn and any uncut fallback, and the report counts both. No pilot origin is
+  records the draws below the cut, the draws used, the blocks drawn and any uncut fallback. The report
+  gives the fewest and median draws below the cut, the number of origins that drew more than one
+  block, the most blocks any origin drew, and the number of fallbacks. No pilot origin is
   affected: every one kept at least 462 of its first 500. In a synthetic check of 80 replications
   whose true parameters lay between spectral radius 0.92 and 0.98, 124 of 1,040 modes reached 0.98
   or more (the largest 1.12); the fewest draws any mode kept was 7, and none failed.

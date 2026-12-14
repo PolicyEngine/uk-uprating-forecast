@@ -93,4 +93,8 @@ deviations list repeats every entry.
   approximation about each mode. A pilot on synthetic data compared six treatments of C with the
   registered MCMC pipeline on the same synthetic histories. The Laplace C tracked it best: test-B Δ̄
   correlations of 0.978 and 0.997, the same sign in 20 of 20 replications, and median β posterior SDs
-  (each weight at the 2018 and 2022 origins) 0.93 to 0.96 of MCMC's. The plug-in check, run as registered, measures what remains of the approximation. Amendment A6 sets a minimum of 50 kept draws for a mode near a unit root.
+  (each weight at the 2018 and 2022 origins) 0.93 to 0.96 of MCMC's. The plug-in check, run as
+  registered, measures what remains of the approximation. Amendment A6 covers a mode near a unit root:
+  when fewer than 50 of the 500 draws fall below the cut, further blocks of 500 continue the stream
+  until 50 are kept or 20 blocks are drawn, and below two kept draws C uses the first 500 without the
+  cut.

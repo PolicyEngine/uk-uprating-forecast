@@ -139,8 +139,8 @@ def _laplace(data, mode, seed):
     of LAPLACE_DRAWS continue the same stream until LAPLACE_MIN are kept or
     LAPLACE_BLOCKS blocks are drawn; if fewer than two are then kept, C uses
     the first block without the cut (amendment A6). Returns the kept
-    parameters, var mu (4, 2) and a record of the kept count, blocks drawn,
-    any uncut fallback and floored curvatures.
+    parameters, var mu (4, 2) and a record of the draws below the cut, the
+    draws used, the blocks drawn, any uncut fallback and floored curvatures.
     """
     w, Q = np.linalg.eigh(-_hessian(data, mode))
     if not w[-1] > 0:
@@ -154,12 +154,13 @@ def _laplace(data, mode, seed):
         first = theta if first is None else first
         blocks.append(pool(theta[None]))
     rows = np.concatenate(blocks)
-    uncut = len(rows) < 2
+    stable = len(rows)
+    uncut = stable < 2
     if uncut:
         rows = first
     kept = params.unpack(ARM, rows)
-    info = {"laplace_kept": len(rows), "laplace_blocks": len(blocks), "laplace_uncut": uncut,
-            "hessian_floored": int(np.count_nonzero(w < floor))}
+    info = {"laplace_kept": stable, "laplace_used": len(rows), "laplace_blocks": len(blocks),
+            "laplace_uncut": uncut, "hessian_floored": int(np.count_nonzero(w < floor))}
     return kept, _means(kept, data).var(axis=0), info
 
 

@@ -286,8 +286,8 @@ def test_hessian_and_laplace_on_a_known_posterior(monkeypatch):
     monkeypatch.setattr(power, "_means", lambda p, data: p["m"][:, None].repeat(4, 1))
     seed = np.random.SeedSequence([95, 12])
     kept, var_mu, info = power._laplace(None, centre, seed)
-    assert info == {"laplace_kept": len(kept["m"]), "laplace_blocks": 1, "laplace_uncut": False,
-                    "hessian_floored": 0}
+    assert info == {"laplace_kept": len(kept["m"]), "laplace_used": len(kept["m"]), "laplace_blocks": 1,
+                    "laplace_uncut": False, "hessian_floored": 0}
     rows = np.random.default_rng(np.random.SeedSequence([95, 12])).standard_normal((20_000, 17))
     w, Q = np.linalg.eigh(A)
     draws = centre + (rows / np.sqrt(w)) @ Q.T
@@ -324,17 +324,47 @@ def test_laplace_top_up_and_uncut_fallback(monkeypatch):
             # About 8% of each block lies below the cut: one block keeps too few.
             assert info["laplace_blocks"] > 1 and not info["laplace_uncut"]
             assert len(power.pool(draws[None, :power.LAPLACE_DRAWS])) < power.LAPLACE_MIN
-            assert len(stable) == info["laplace_kept"] >= power.LAPLACE_MIN
+            assert len(stable) == info["laplace_kept"] == info["laplace_used"] >= power.LAPLACE_MIN
             assert len(power.pool(draws[None, :-power.LAPLACE_DRAWS])) < power.LAPLACE_MIN
             expected = params.unpack("A0M", stable)
         else:
             # Nothing lies below the cut: the first block is used without it.
             assert info["laplace_blocks"] == blocks and len(stable) == 0
-            assert info["laplace_uncut"] and info["laplace_kept"] == power.LAPLACE_DRAWS
+            assert info["laplace_uncut"] and info["laplace_kept"] == 0
+            assert info["laplace_used"] == power.LAPLACE_DRAWS
             expected = params.unpack("A0M", draws[:power.LAPLACE_DRAWS])
         for key, value in expected.items():
             assert_array_equal(kept[key], value)
         assert np.isfinite(var_mu).all()
+
+
+def test_laplace_draws_give_usable_covariances(monkeypatch):
+    """Top-up and uncut draws give finite, positive definite C at every origin (power_choices.md A6)."""
+    full = sbc.simulate("A0M", THETA, 2027, S0, np.random.default_rng(np.random.SeedSequence([95, 14])))
+    # A flat curvature of 10^4 puts every parameter's spread at 0.01 about the centre.
+    monkeypatch.setattr(power, "_hessian", lambda data, x: -1e4 * np.eye(17))
+    origins = power._ORIGINS
+    for phi in (0.994, 1.2):
+        centre = THETA.copy()
+        centre[:4] = [phi, 0.0, 0.0, 0.5]
+        var_mu, draws, infos = np.zeros((4 * len(origins), 2)), {}, []
+        for i, o in enumerate(origins):
+            data = power._at_origin(full, o)
+            draws[o], var_mu[4 * i:4 * i + 4], info = power._laplace(
+                data, centre, np.random.SeedSequence([95, 14, o]))
+            infos.append(info)
+        if phi > 1:
+            assert all(i["laplace_uncut"] and i["laplace_kept"] == 0 for i in infos)
+        else:
+            assert any(i["laplace_blocks"] > 1 for i in infos)
+            assert not any(i["laplace_uncut"] for i in infos)
+        assert np.isfinite(var_mu).all() and (var_mu > 0).all()
+        for o in origins:
+            C = power._covariance(draws[o], power._at_origin(full, o), power._TARGETS < o, var_mu)
+            for k in range(2):
+                assert np.isfinite(C[k]).all()
+                if C[k].size:
+                    np.linalg.cholesky(C[k])
 
 
 def test_hessian_stencil_and_batched_means(pool, monkeypatch):
@@ -350,5 +380,6 @@ def test_hessian_stencil_and_batched_means(pool, monkeypatch):
                         lambda arm, x, data: -0.5 * x[:, 0] ** 2 - x[:, 0] ** 4 - 0.5 * (x[:, 1:] ** 2).sum(axis=1))
     h = np.finfo(np.float64).eps ** 0.25
     H = power._hessian(None, np.zeros(17))
-    assert H[0, 0] == pytest.approx(-1 - 8 * h**2, rel=1e-6)
+    # A diagonal step of h instead of 2h would give -1 - 2 h^2, about 9e-8 away.
+    assert H[0, 0] == pytest.approx(-1 - 8 * h**2, rel=0, abs=1e-12)
     assert_allclose(H[1:, 1:], -np.eye(16), atol=1e-6)
