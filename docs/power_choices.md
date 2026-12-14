@@ -173,7 +173,11 @@ fit, any arm fit on this paper's series, any power replication or any score.*
   horizons of four years or less their predictive means and covariances stay finite. Each origin
   records the draws below the cut, the draws used, the blocks drawn and any uncut fallback. The report
   gives the fewest and median draws below the cut, the number of origins that drew more than one
-  block, the most blocks any origin drew, and the number of fallbacks. No pilot origin is
-  affected: every one kept at least 462 of its first 500. In a synthetic check of 80 replications
-  whose true parameters lay between spectral radius 0.92 and 0.98, 124 of 1,040 modes reached 0.98
-  or more (the largest 1.12); the fewest draws any mode kept was 7, and none failed.
+  block, the most blocks any origin drew, and the number of fallbacks. No A2 pilot origin is
+  affected: every one kept at least 462 of its first 500. A synthetic check on unregistered stream
+  95 (`scripts/pilot_laplace_boundary.py`, output in `docs/pilots/`) drew true parameters with
+  spectral radius between 0.95 and 0.98 and ran 200 replications through the plug-in pipeline,
+  scoring the base form at λ = 0 and the oracle form at 0.25. Of 2,600 modes, 406 reached 0.98 or
+  more, the largest 1.11. Forty-three kept fewer than 50 draws in their first block and drew more,
+  from 2 to 20 blocks; the four that reached 20 blocks kept 30 to 45 draws. None fell back to uncut
+  draws, every score was finite and no replication raised an error.
