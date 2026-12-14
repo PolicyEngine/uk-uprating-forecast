@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from scripts import sbc as runner
-from uprating_model import params, sbc, seeds
+from uprating_model import env, params, sbc, seeds
 
 S0 = np.array([1.8, 3.7])
 
@@ -187,8 +187,10 @@ def workers(monkeypatch):
     """Keep synthetic CLI tests in one process (REGISTRATION.md, Checks before any fit)."""
     sizes = []
 
-    def pool(max_workers, mp_context):
+    def pool(max_workers, mp_context, initializer, initargs):
         assert mp_context.get_start_method() == "spawn"
+        assert initializer is env.check_worker
+        initializer(*initargs)
         sizes.append(max_workers)
         return ThreadPoolExecutor(max_workers=1)
 
@@ -196,6 +198,13 @@ def workers(monkeypatch):
     monkeypatch.setattr(runner, "_initial", lambda origin: S0)
     monkeypatch.setattr(sbc, "ORIGINS", (2004, 2005))
     return sizes
+
+
+def _provenance(code):
+    """A run record with real digests (REGISTRATION.md, On failure)."""
+    return {"code": {"commit": code, "digest": env.code_digest(runner.ROOT)},
+            "inputs": {"digest": env.inputs_digest(runner.ROOT)},
+            "conditioning": {str(o): S0.tolist() for o in sbc.ORIGINS}}
 
 
 def test_two_short_fits_and_resume(tmp_path, monkeypatch, workers):
@@ -221,17 +230,31 @@ def test_two_short_fits_and_resume(tmp_path, monkeypatch, workers):
     argv = ["--out", str(out), "--arms", "A0M", "--origins", "2004", "--reps"]
     runner.main([*argv, "1"])
     assert calls == [0]
+    # Fits from other code, other inputs or another conditioning pair are never
+    # reused, even at the same commit with the same recorded tree status.
+    digest = runner.env.code_digest
+    for name, value in (("code_digest", lambda root: "0" * 64), ("inputs_digest", lambda root: "1" * 64)):
+        with monkeypatch.context() as m:
+            m.setattr(runner.env, name, value)
+            with pytest.raises(ValueError, match="provenance"):
+                runner.main([*argv, "2"])
+    with monkeypatch.context() as m:
+        m.setattr(runner, "_initial", lambda origin: S0 + 1e-9)
+        with pytest.raises(ValueError, match="provenance"):
+            runner.main([*argv, "2"])
     revision = "def"
-    # Fits from other code are never reused.
     with pytest.raises(ValueError, match="provenance"):
         runner.main([*argv, "2"])
-    assert calls == [0]
+    assert calls == [0] and runner.env.code_digest is digest
     revision = "abc"
     # An interrupted write must not count as a completed replication.
     (out / "A0M-2004-1-a0.json.tmp").write_text("{", encoding="utf-8")
     status = runner.main([*argv, "2"])
     assert calls == [0, 1] and workers == [1, 1]
-    assert len(list(out.iterdir())) == 2
+    assert len(list(out.glob("*-a0.json"))) == 2
+    # A subset never writes the registered record.
+    assert not summary.exists()
+    summary = out / "summary.json"
     for r in range(2):
         row = json.loads((out / f"A0M-2004-{r}-a0.json").read_text(encoding="utf-8"))
         assert row["seed"] == [20261204, 1, 2004, r, 0]
@@ -245,6 +268,7 @@ def test_two_short_fits_and_resume(tmp_path, monkeypatch, workers):
     assert not report["complete"] and report["passed"] is None
     assert report["provenance"]["code"]["commit"] == "abc"
     assert len(report["provenance"]["code"]["digest"]) == 64
+    assert report["provenance"]["conditioning"]["2004"] == S0.tolist()
     assert report["attempts"] == [{k: report[k] for k in ("attempt", "complete", "passed", "groups")}]
     assert set(report["provenance"]["software"]) == {"python", "numpy", "scipy"}
     group = report["groups"]["A0M/2004"]
@@ -277,7 +301,7 @@ def test_full_gate_progress_and_worker_cap(tmp_path, monkeypatch, workers, capsy
     assert runner._arguments(argv).workers == 4
     assert runner._arguments([*argv, "--workers", "2"]).workers == 2
     args = runner._arguments([*argv, "--workers", "12"])
-    report = runner._run(args, {})
+    report = runner._run(args, _provenance("abc"))
     assert workers == [4]
     assert report["complete"] and report["passed"]
     assert sum(len(g["parameters"]) for g in report["groups"].values()) == 54
@@ -316,22 +340,28 @@ def test_attempt_one_needs_a_complete_failed_attempt_zero(tmp_path, monkeypatch,
     monkeypatch.setattr(sbc, "replication", fake)
     out = tmp_path / "reps"
     argv = ["--out", str(out)]
+    one, two = _provenance("abc"), _provenance("def")
     with pytest.raises(ValueError, match="complete attempt 0"):
-        runner._run(runner._arguments([*argv, "--attempt", "1"]), {"code": 1})
+        runner._run(runner._arguments([*argv, "--attempt", "1"]), one)
     with pytest.raises(ValueError, match="whole check"):
-        runner._run(runner._arguments([*argv, "--attempt", "1", "--reps", "5"]), {"code": 1})
-    first = runner._run(runner._arguments(argv), {"code": 1})
+        runner._run(runner._arguments([*argv, "--attempt", "1", "--reps", "5"]), one)
+    first = runner._run(runner._arguments(argv), one)
     assert first["complete"] and first["passed"] is False
     with pytest.raises(ValueError, match="provenance"):
-        runner._run(runner._arguments([*argv, "--attempt", "1"]), {"code": 2})
-    second = runner._run(runner._arguments([*argv, "--attempt", "1"]), {"code": 1})
+        runner._run(runner._arguments([*argv, "--attempt", "1"]), two)
+    second = runner._run(runner._arguments([*argv, "--attempt", "1"]), one)
     assert second["passed"] and [a["attempt"] for a in second["attempts"]] == [0, 1]
     assert second["attempts"][0]["passed"] is False and second["attempts"][1]["passed"]
+    # Once attempt 1 has started, a default run cannot overwrite the record of both.
+    for extra in ([], ["--arms", "A0"]):
+        with pytest.raises(ValueError, match="attempt 1 has started"):
+            runner._run(runner._arguments([*argv, *extra]), one)
+    assert runner._run(runner._arguments([*argv, "--attempt", "1"]), one)["attempts"] == second["attempts"]
     state["skew"] = False
     passed = tmp_path / "passed"
-    assert runner._run(runner._arguments(["--out", str(passed)]), {"code": 1})["passed"]
+    assert runner._run(runner._arguments(["--out", str(passed)]), one)["passed"]
     with pytest.raises(ValueError, match="nothing to rerun"):
-        runner._run(runner._arguments(["--out", str(passed), "--attempt", "1"]), {"code": 1})
+        runner._run(runner._arguments(["--out", str(passed), "--attempt", "1"]), one)
 
 
 def test_no_retained_draw_is_a_miss_not_a_crash(monkeypatch):
@@ -352,10 +382,13 @@ def test_no_retained_draw_is_a_miss_not_a_crash(monkeypatch):
         return np.zeros(len(names)), Fit(kept), dict.fromkeys(names, 500.0)
 
     monkeypatch.setattr(sbc, "_fit", fit)
+    # Only a bulk-ESS miss reruns; a fit with no retained draw is kept as a miss.
     row = sbc.replication("A0", 2010, 3, S0)
-    assert calls == [sbc.KEPT, 4 * sbc.KEPT]
-    assert row["rerun"] and row["miss"] and row["ranks"] is None and row["retained"] == 0
+    assert calls == [sbc.KEPT]
+    assert not row["rerun"] and row["miss"] and row["ranks"] is None and row["retained"] == 0
     good = {"replication": 0, "rerun": False, "ess_bulk": dict.fromkeys(names, 500.0),
             "ranks": dict.fromkeys(names, 50)}
     result = sbc.gate("A0", [good, {**row, "replication": 1}])
     assert not result["passed"] and result["misses"] == [1] and result["ranked"] == 1
+    # No shortened histogram stands in for the registered 200-replication test.
+    assert result["parameters"] == {} and result["worst"] is None

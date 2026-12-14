@@ -213,7 +213,9 @@ def runner(tmp_path, monkeypatch):
         future.set_result(function(*args))
         return future
 
-    def executor(max_workers):
+    def executor(max_workers, initializer, initargs):
+        assert initializer is script.env.check_worker
+        initializer(*initargs)
         pools.append(max_workers)
         return nullcontext(SimpleNamespace(submit=submit))
 
@@ -258,6 +260,13 @@ def test_runner_counts_derived_scales_worker_cap_and_resume(runner, capsys):
 
     assert script.main(args) == 0
     assert pools == [4] and len(jobs) == 15 and script.OUT.read_bytes() == first
+    # Same commit and tree status, different code or inputs: nothing is reused.
+    for name in ("code_digest", "inputs_digest"):
+        with pytest.MonkeyPatch.context() as m:
+            m.setattr(script.env, name, lambda root: "0" * 64)
+            with pytest.raises(ValueError, match="Provenance changed"):
+                script.main(args)
+    assert pools == [4] and len(jobs) == 15
     # Losing the completion marker leaves exactly one job to repeat.
     (out / "3-2016-a0.json").unlink()
     assert script.main(args) == 0
@@ -279,6 +288,8 @@ def test_failed_check_rerun_preserves_both_attempts(runner, monkeypatch):
     summary = json.loads(script.OUT.read_text())
     assert not summary["complete"] and not summary["passed"]
     assert summary["checks"]["3"]["passed"] and pools == [2, 2]
+    attempts = summary["checks"]["3"]["attempts"]
+    assert [(a["attempt"], a["complete"], a["passed"]) for a in attempts] == [(0, True, False), (1, True, True)]
     assert len(summary["fits"]) == len(jobs) == 26
     for fit in summary["fits"]:
         assert fit["passed"] == bool(fit["attempt"])

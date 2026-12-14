@@ -103,19 +103,18 @@ def _ranks_or_none(arm, theta, draws):
 def replication(arm, origin, r, s0, attempt=0, *, adapt=ADAPT, kept=KEPT):
     """Run one replication including its ESS rule (REGISTRATION.md, Checks before any fit).
 
-    A fit that leaves no draw after the spectral-radius discard has no ranks: it
-    reruns like an ESS miss, and if it fails again the replication is kept as a
-    miss, since no replication is dropped.
+    Only a bulk-ESS miss reruns. A fit that leaves no draw after the
+    spectral-radius discard has no ranks and is kept as a miss, since no
+    replication is dropped.
     """
     seed = seeds.sbc(arm, origin, r, attempt)
     theta, fit, bulk = _fit(arm, origin, s0, seed, adapt, kept)
     initial_bulk = bulk
-    rank, retained = _ranks_or_none(arm, theta, fit.draws)
-    rerun = _miss(bulk) or rank is None
+    rerun = _miss(bulk)
     if rerun:
         del fit
         theta, fit, bulk = _fit(arm, origin, s0, seed, adapt, 4 * kept)
-        rank, retained = _ranks_or_none(arm, theta, fit.draws)
+    rank, retained = _ranks_or_none(arm, theta, fit.draws)
     return {
         "arm": arm, "origin": origin, "replication": r, "attempt": attempt, "seed": seed,
         "adapt": adapt, "kept": fit.kept, "thin": 1, "rerun": rerun,
@@ -143,10 +142,12 @@ def gate(arm, records):
     if any(set(row["ess_bulk"]) != columns for row in records):
         raise ValueError(f"expected bulk ESS for every {arm} parameter")
     ranked = [row for row in records if row["ranks"] is not None]
+    # The registered tests use every replication; with any rank missing the
+    # group fails and no shortened histogram is reported.
     parameters = {
-        name: histogram([row["ranks"][name] for row in ranked])
+        name: histogram([row["ranks"][name] for row in records])
         for name in names
-    } if ranked else {}
+    } if records and len(ranked) == len(records) else {}
     reruns = [row["replication"] for row in records if row["rerun"]]
     misses = [row["replication"] for row in records
               if _miss(row["ess_bulk"]) or row["ranks"] is None]

@@ -29,7 +29,8 @@ OUT = ROOT / "data" / "validation.json"
 
 
 def _provenance():
-    """Identify the two repositories and runtime (REGISTRATION.md, Software and seeds)."""
+    """Identify the two repositories, inputs and runtime (REGISTRATION.md, Software and seeds)."""
+    env.check_package(ROOT)
     tl = env.check_triple_lock()
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     dirty = subprocess.check_output(
@@ -38,6 +39,7 @@ def _provenance():
     return {
         "code": {"commit": commit, "uncommitted_changes": bool(dirty),
                  "digest": env.code_digest(ROOT)},
+        "inputs": {"digest": env.inputs_digest(ROOT)},
         "triple_lock": {"head": tl["head"], "module": tl.get("module")},
         "software": {"python": platform.python_version(), "numpy": np.__version__,
                      "scipy": scipy.__version__},
@@ -103,8 +105,9 @@ def _summary(records, provenance):
     """Report both runs and judge the latest attempt (REGISTRATION.md, Checks before any fit)."""
     checks = {}
     for check in validation.ORIGINS:
-        latest = max((a for c, _, a in records if c == check), default=0)
-        checks[str(check)] = _status(records, check, latest)
+        tried = sorted({a for c, _, a in records if c == check}) or [0]
+        checks[str(check)] = {**_status(records, check, tried[-1]),
+                              "attempts": [_status(records, check, a) for a in tried]}
     return {
         "passed": all(c["passed"] for c in checks.values()),
         "complete": all(c["complete"] for c in checks.values()),
@@ -138,7 +141,11 @@ def main(argv=None):
     jobs = [(c, o, args.attempt) for c in checks for o in validation.ORIGINS[c]
             if (c, o, args.attempt) not in records]
     if jobs:
-        with ProcessPoolExecutor(max_workers=min(4, args.workers, len(jobs))) as pool:
+        with ProcessPoolExecutor(
+            max_workers=min(4, args.workers, len(jobs)),
+            initializer=env.check_worker,
+            initargs=(str(ROOT), provenance["code"]["digest"], provenance["inputs"]["digest"]),
+        ) as pool:
             pending = {pool.submit(_run, args.out, job, provenance): job for job in jobs}
             for future in as_completed(pending):
                 job = pending[future]

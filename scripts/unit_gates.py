@@ -79,6 +79,7 @@ def _layouts():
 
 
 def main():
+    env.check_package(ROOT)
     tl = env.check_triple_lock()
     _layouts()
     lib = {"params": params, "likelihood": likelihood, "posterior": posterior}
@@ -97,7 +98,6 @@ def main():
     gates["7"] = gate_inputs.gate7()
     gates["8"] = gate_inputs.gate8()
 
-    tl_file = Path(tl["file"])
     dirty = _git("status", "--porcelain", "--", "src", "scripts", "tests")
     record = {
         "passed": all(g["passed"] for g in gates.values()),
@@ -106,10 +106,8 @@ def main():
         "data_sets": list(DATA_SETS),
         "code": {"commit": _git("rev-parse", "HEAD"), "uncommitted_changes": bool(dirty),
                  "digest": env.code_digest(ROOT)},
-        "triple_lock": {
-            "head": tl["head"],
-            "module": str(tl_file.relative_to(Path(env.triple_lock_src()).parent)),
-        },
+        "inputs": {"digest": env.inputs_digest(ROOT)},
+        "triple_lock": {"head": tl["head"], "module": tl["module"]},
         "software": {"python": platform.python_version(), "numpy": np.__version__, "scipy": scipy.__version__},
         "gates": gates,
     }

@@ -2,8 +2,8 @@
 """Run simulation-based calibration (REGISTRATION.md, Checks before any fit).
 
 Run with PYTHONPATH=src:$UPRATING_TRIPLE_LOCK_SRC and --out pointing to the
-replication directory. Repeat the command to resume. The summary in
-data/sbc.json reports the registered overall result only for a complete run.
+replication directory. Repeat the command to resume. Only the full registered
+configuration writes data/sbc.json; a subset writes summary.json in --out.
 Exit 1 if any requested group fails its checks.
 """
 
@@ -51,7 +51,12 @@ def _arguments(argv):
 
 
 def _provenance():
-    """Check the pinned import and record versions (REGISTRATION.md, Software and seeds)."""
+    """Check the pinned import and record code, inputs and versions (REGISTRATION.md, Software and seeds).
+
+    The conditioning pair s(1993) of each origin is part of the record, so a
+    resumed run never mixes replications conditioned on different observations.
+    """
+    env.check_package(ROOT)
     triple_lock = env.check_triple_lock()
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True)
     dirty = subprocess.check_output(
@@ -60,6 +65,8 @@ def _provenance():
     return {
         "code": {"commit": commit.strip(), "uncommitted_changes": bool(dirty),
                  "digest": env.code_digest(ROOT)},
+        "inputs": {"digest": env.inputs_digest(ROOT)},
+        "conditioning": {str(origin): _initial(origin).tolist() for origin in sbc.ORIGINS},
         "triple_lock": {"head": triple_lock["head"], "module": triple_lock.get("module")},
         "software": {
             "python": platform.python_version(),
@@ -116,14 +123,18 @@ def _scan(args, provenance, attempt):
     return groups, pending
 
 
+def _full(args):
+    """Whether this is the registered configuration (REGISTRATION.md, Checks before any fit)."""
+    return (args.reps, set(args.arms), set(args.origins)) == (sbc.REPS, set(sbc.ARMS), set(sbc.ORIGINS))
+
+
 def _summary(args, groups, attempt):
     """Judge one attempt; only a full run gives a verdict (REGISTRATION.md, Checks before any fit)."""
     results = {}
     for (arm, origin), rows in groups.items():
         rows.sort(key=lambda row: row["replication"])
         results[f"{arm}/{origin}"] = sbc.gate(arm, rows)
-    complete = (args.reps == sbc.REPS and len(groups) == len(sbc.ARMS) * len(sbc.ORIGINS)
-                and all(len(rows) == args.reps for rows in groups.values()))
+    complete = _full(args) and all(len(rows) == args.reps for rows in groups.values())
     passed = all(result["passed"] for result in results.values())
     return {"attempt": attempt, "complete": complete,
             "passed": passed if complete else None, "groups": results}
@@ -137,8 +148,10 @@ def _run(args, provenance):
     """
     args.out.mkdir(parents=True, exist_ok=True)
     earlier = []
+    if args.attempt == 0 and any(args.out.glob("*-a1.json")):
+        raise ValueError("attempt 1 has started in this directory; resume it with --attempt 1")
     if args.attempt == 1:
-        if (args.reps, set(args.arms), set(args.origins)) != (sbc.REPS, set(sbc.ARMS), set(sbc.ORIGINS)):
+        if not _full(args):
             raise ValueError("attempt 1 reruns the whole check")
         first, missing = _scan(args, provenance, 0)
         if missing:
@@ -158,10 +171,12 @@ def _run(args, provenance):
             print(f"{key[0]} {key[1]}  {n}/{args.reps}", flush=True)
 
     if pending:
-        initial = {o: _initial(o) for o in sorted({o for _, o, _ in pending})}
+        initial = {o: np.array(provenance["conditioning"][str(o)]) for o in sorted({o for _, o, _ in pending})}
         with ProcessPoolExecutor(
             max_workers=min(args.workers, len(pending)),
             mp_context=multiprocessing.get_context("spawn"),
+            initializer=env.check_worker,
+            initargs=(str(ROOT), provenance["code"]["digest"], provenance["inputs"]["digest"]),
         ) as pool:
             futures = {
                 pool.submit(sbc.replication, arm, o, r, initial[o], args.attempt): path
@@ -187,7 +202,7 @@ def main(argv=None):
     provenance = _provenance()
     seeds.assert_unique(seeds.all_registered())
     summary = _run(args, provenance)
-    _write(OUT, summary)
+    _write(OUT if _full(args) else args.out / "summary.json", summary)
     for key, group in summary["groups"].items():
         status = "pass" if group["passed"] else "FAIL"
         print(f"{key}  {status}  {len(group['reruns'])} reruns, {len(group['misses'])} misses")

@@ -101,7 +101,7 @@ def test_batched_calls_and_kept_acceptance():
     np.testing.assert_array_equal(fit.accept, moved.any(axis=2).mean(axis=1))
 
 
-def test_chains_share_pooled_covariance_and_own_scales():
+def test_chains_share_one_pooled_covariance():
     from uprating_model import sampler
 
     cov = np.array([[1.0, 0.8, 0.0], [0.8, 1.0, 0.3], [0.0, 0.3, 2.0]])
@@ -156,6 +156,34 @@ def test_frozen_scale_is_the_mean_over_the_last_twentieth(monkeypatch):
                   for t in (58, 59, 60)]
     expected = np.exp(np.mean(log_scales))
     np.testing.assert_allclose(frozen, expected * factors[0][None].repeat(4, axis=0), rtol=1e-12)
+
+
+@pytest.mark.parametrize("adapt, updates", [(54, 0), (55, 1)])
+def test_each_chain_freezes_its_own_mean_scale(monkeypatch, adapt, updates):
+    """Item 5: own log scales, step t^-0.6, mean over the last floor(A/10) - floor(A/20)."""
+    from uprating_model import sampler
+
+    factors = []
+    cholesky = np.linalg.cholesky
+
+    def record(matrix):
+        factors.append(cholesky(matrix))
+        return factors[-1]
+
+    probability = np.array([0.1, 0.2, 0.3, 0.5])
+    monkeypatch.setattr(sampler.np.linalg, "cholesky", record)
+    monkeypatch.setattr(sampler, "_step", lambda logpost, theta, logp, jump, log_u:
+                        (np.zeros(len(theta), bool), np.log(probability)))
+    theta = np.zeros((4, 2))
+    frozen = sampler._adapt(None, theta, np.zeros(4), fit_streams([36])[1:], adapt, 0.234)
+    # A = 54: the last update would be at 49, so none; A = 55: one, at 50.
+    # Either way the last floor(A/10) - floor(A/20) = 3 proposals are averaged.
+    assert len(factors) == updates
+    factor = factors[-1] if updates else 0.002 * np.eye(2)
+    for c, p in enumerate(probability):
+        log_scales = [np.log(2.38 / np.sqrt(2)) + (p - 0.234) * sum(k ** -0.6 for k in range(1, t + 1))
+                      for t in range(adapt - 2, adapt + 1)]
+        np.testing.assert_allclose(frozen[c], np.exp(np.mean(log_scales)) * factor, rtol=1e-12)
 
 
 def test_chains_after_the_freeze_run_on_their_own_streams():
