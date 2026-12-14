@@ -215,6 +215,8 @@ def _modes(rows):
         "count": len(modes), "optimiser_misses": sum(not m["success"] for m in modes),
         "spectral_radius_ge_098": sum(m["spectral_radius"] >= 0.98 for m in modes),
         "laplace_kept_min": min(kept), "laplace_kept_median": float(np.median(kept)),
+        "laplace_extended": sum(m["laplace_blocks"] > 1 for m in modes),
+        "laplace_uncut": sum(m["laplace_uncut"] for m in modes),
         "hessian_floored": sum(m["hessian_floored"] for m in modes),
     }
 

@@ -15,6 +15,8 @@ ARM = "A0M"
 N_DRAWS = 2_000
 MCMC_DRAWS = 2_500
 LAPLACE_DRAWS = 500
+LAPLACE_MIN = 50
+LAPLACE_BLOCKS = 20
 EIGEN_FLOOR = 1e-8
 FORMS = ("base", "oracle")
 SCENARIOS = {
@@ -133,19 +135,31 @@ def _laplace(data, mode, seed):
     and Cayley-Hamilton makes them dependent at any single Phi. Draws from
     N(mode, (-H)^-1) on the sampled scale, kept as the retained rule keeps
     draws (spectral radius below 0.98), give C its registered mean over draws
-    and each cell's var mu. Returns the kept parameters, var mu (4, 2) and a
-    record of the kept count and floored curvatures.
+    and each cell's var mu. If fewer than LAPLACE_MIN are kept, further blocks
+    of LAPLACE_DRAWS continue the same stream until LAPLACE_MIN are kept or
+    LAPLACE_BLOCKS blocks are drawn; if fewer than two are then kept, C uses
+    the first block without the cut (amendment A6). Returns the kept
+    parameters, var mu (4, 2) and a record of the kept count, blocks drawn,
+    any uncut fallback and floored curvatures.
     """
     w, Q = np.linalg.eigh(-_hessian(data, mode))
     if not w[-1] > 0:
         raise ValueError("the log posterior has no negative curvature at the mode")
     floor = EIGEN_FLOOR * w[-1]
-    z = np.random.default_rng(seed).standard_normal((LAPLACE_DRAWS, len(mode)))
-    rows = pool((mode + (z / np.sqrt(np.maximum(w, floor))) @ Q.T)[None])
-    if len(rows) < 2:
-        raise ValueError("fewer than two Laplace draws below the spectral-radius cut")
+    rng = np.random.default_rng(seed)
+    blocks, first = [], None
+    while len(blocks) < LAPLACE_BLOCKS and sum(map(len, blocks)) < LAPLACE_MIN:
+        z = rng.standard_normal((LAPLACE_DRAWS, len(mode)))
+        theta = mode + (z / np.sqrt(np.maximum(w, floor))) @ Q.T
+        first = theta if first is None else first
+        blocks.append(pool(theta[None]))
+    rows = np.concatenate(blocks)
+    uncut = len(rows) < 2
+    if uncut:
+        rows = first
     kept = params.unpack(ARM, rows)
-    info = {"laplace_kept": len(rows), "hessian_floored": int(np.count_nonzero(w < floor))}
+    info = {"laplace_kept": len(rows), "laplace_blocks": len(blocks), "laplace_uncut": uncut,
+            "hessian_floored": int(np.count_nonzero(w < floor))}
     return kept, _means(kept, data).var(axis=0), info
 
 

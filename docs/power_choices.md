@@ -165,3 +165,12 @@ fit, any arm fit on this paper's series, any power replication or any score.*
   statistics, and later origins' β is trained without its cells. If a subset is left with a target
   year that has no cells, the replication leaves that subset's comparison. The count is reported with
   every origin's gate result. In the pilot, 256 of 260 synthetic origin fits passed the gate.
+- **A6 (A2).** Too few Laplace draws below the cut. A mode near a unit root can leave few of its 500
+  draws below spectral radius 0.98, and A2 set no minimum. If fewer than 50 are kept, further blocks
+  of 500 continue the same stream until 50 are kept or 20 blocks (10,000 draws) are drawn, and C uses
+  every kept draw. If fewer than two are then kept, C uses the first 500 draws without the cut; at
+  horizons of four years or less their predictive means and covariances stay finite. Each origin
+  records the blocks drawn and any uncut fallback, and the report counts both. No pilot origin is
+  affected: every one kept at least 462 of its first 500. In a synthetic check of 80 replications
+  whose true parameters lay between spectral radius 0.92 and 0.98, 124 of 1,040 modes reached 0.98
+  or more (the largest 1.12); the fewest draws any mode kept was 7, and none failed.

@@ -286,7 +286,8 @@ def test_hessian_and_laplace_on_a_known_posterior(monkeypatch):
     monkeypatch.setattr(power, "_means", lambda p, data: p["m"][:, None].repeat(4, 1))
     seed = np.random.SeedSequence([95, 12])
     kept, var_mu, info = power._laplace(None, centre, seed)
-    assert info == {"laplace_kept": len(kept["m"]), "hessian_floored": 0}
+    assert info == {"laplace_kept": len(kept["m"]), "laplace_blocks": 1, "laplace_uncut": False,
+                    "hessian_floored": 0}
     rows = np.random.default_rng(np.random.SeedSequence([95, 12])).standard_normal((20_000, 17))
     w, Q = np.linalg.eigh(A)
     draws = centre + (rows / np.sqrt(w)) @ Q.T
@@ -299,6 +300,41 @@ def test_hessian_and_laplace_on_a_known_posterior(monkeypatch):
     assert_allclose(var_mu, np.var(expected["m"], axis=0)[None].repeat(4, 0), rtol=1e-5)
     # Draws above the cut are dropped, as the retained rule drops them.
     assert 0 < len(stable) <= 20_000
+
+
+def test_laplace_top_up_and_uncut_fallback(monkeypatch):
+    """Continue the stream when few draws are kept, else drop the cut (power_choices.md A6)."""
+    sd = 0.5 * 1.1 ** np.arange(17)
+    sd[:4] = [0.01, 1e-4, 1.1e-4, 1.2e-4]
+    monkeypatch.setattr(power, "_means", lambda p, data: p["m"][:, None].repeat(4, 1))
+    seed = np.random.SeedSequence([95, 13])
+    for phi, blocks in ((0.994, None), (1.2, power.LAPLACE_BLOCKS)):
+        centre = THETA.copy()
+        centre[:4] = [phi, 0.0, 0.0, 0.5]
+        monkeypatch.setattr(power.posterior, "logpost",
+                            lambda arm, rows, data, c=centre: -0.5 * (((rows - c) / sd) ** 2).sum(axis=1))
+        kept, var_mu, info = power._laplace(None, centre, seed)
+        # Rebuild the stream from the code's own curvature (its stencil is pinned below).
+        w, Q = np.linalg.eigh(-power._hessian(None, centre))
+        rng = np.random.default_rng(np.random.SeedSequence([95, 13]))
+        z = rng.standard_normal((info["laplace_blocks"] * power.LAPLACE_DRAWS, 17))
+        draws = centre + (z / np.sqrt(np.maximum(w, power.EIGEN_FLOOR * w[-1]))) @ Q.T
+        stable = power.pool(draws[None])
+        if blocks is None:
+            # About 8% of each block lies below the cut: one block keeps too few.
+            assert info["laplace_blocks"] > 1 and not info["laplace_uncut"]
+            assert len(power.pool(draws[None, :power.LAPLACE_DRAWS])) < power.LAPLACE_MIN
+            assert len(stable) == info["laplace_kept"] >= power.LAPLACE_MIN
+            assert len(power.pool(draws[None, :-power.LAPLACE_DRAWS])) < power.LAPLACE_MIN
+            expected = params.unpack("A0M", stable)
+        else:
+            # Nothing lies below the cut: the first block is used without it.
+            assert info["laplace_blocks"] == blocks and len(stable) == 0
+            assert info["laplace_uncut"] and info["laplace_kept"] == power.LAPLACE_DRAWS
+            expected = params.unpack("A0M", draws[:power.LAPLACE_DRAWS])
+        for key, value in expected.items():
+            assert_array_equal(kept[key], value)
+        assert np.isfinite(var_mu).all()
 
 
 def test_hessian_stencil_and_batched_means(pool, monkeypatch):

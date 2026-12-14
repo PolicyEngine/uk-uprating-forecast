@@ -133,7 +133,8 @@ def controlled(monkeypatch):
         def record(self):
             info = {int(o): {"success": None if self.replay else i != 0,
                              "spectral_radius": 0.98 if i == 1 else 0.7,
-                             "laplace_kept": 5 + i, "hessian_floored": i == 2}
+                             "laplace_kept": 5 + i, "laplace_blocks": 2 if i == 3 else 1,
+                             "laplace_uncut": i == 4, "hessian_floored": i == 2}
                     for i, o in enumerate(inference.ORIGINS)}
             return {"seed": self.seed, "index": 0, "modes": [self.seed], "mode_info": info}
 
@@ -225,7 +226,8 @@ def test_resume_search_scenario_and_all_phases(job, controlled, monkeypatch):
     assert summary["iid"]["searches"]["0"]["lambda"] != log["lambda"]
     assert summary["searches"]["0"]["modes"] == {
         "count": 78, "optimiser_misses": 6, "spectral_radius_ge_098": 6,
-        "laplace_kept_min": 5, "laplace_kept_median": 11, "hessian_floored": 6,
+        "laplace_kept_min": 5, "laplace_kept_median": 11, "laplace_extended": 6,
+        "laplace_uncut": 6, "hessian_floored": 6,
     }
     for block, root in ((summary, out), (summary["iid"], out / "iid")):
         null = [_row(root / "scenario-0" / f"{r}.json") for r in range(4)]
