@@ -36,8 +36,9 @@ def _provenance():
         ["git", "status", "--porcelain", "--", "src", "scripts", "tests"], cwd=ROOT, text=True
     )
     return {
-        "code": {"commit": commit, "uncommitted_changes": bool(dirty)},
-        "triple_lock": {"head": tl["head"]},
+        "code": {"commit": commit, "uncommitted_changes": bool(dirty),
+                 "digest": env.code_digest(ROOT)},
+        "triple_lock": {"head": tl["head"], "module": tl.get("module")},
         "software": {"python": platform.python_version(), "numpy": np.__version__,
                      "scipy": scipy.__version__},
     }

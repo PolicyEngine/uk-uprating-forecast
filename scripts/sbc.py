@@ -58,8 +58,9 @@ def _provenance():
         ["git", "status", "--porcelain", "--", "src", "scripts", "tests"], cwd=ROOT, text=True
     )
     return {
-        "code": {"commit": commit.strip(), "uncommitted_changes": bool(dirty)},
-        "triple_lock": {"head": triple_lock["head"]},
+        "code": {"commit": commit.strip(), "uncommitted_changes": bool(dirty),
+                 "digest": env.code_digest(ROOT)},
+        "triple_lock": {"head": triple_lock["head"], "module": triple_lock.get("module")},
         "software": {
             "python": platform.python_version(),
             "numpy": np.__version__,
@@ -83,8 +84,12 @@ def _write(path, record):
     temp.replace(path)
 
 
-def _read(path, arm, origin, r, attempt):
-    """Check the saved seed and chain lengths (REGISTRATION.md, Checks before any fit)."""
+def _read(path, arm, origin, r, attempt, provenance=None):
+    """Check the saved seed, chain lengths and code (REGISTRATION.md, Checks before any fit).
+
+    A replication fitted by other code is never reused: after a code change every
+    check reruns, so it needs a fresh --out directory.
+    """
     row = json.loads(path.read_text(encoding="utf-8"))
     identity = row["arm"], row["origin"], row["replication"], row["attempt"]
     if identity != (arm, origin, r, attempt) or row["seed"] != seeds.sbc(*identity):
@@ -92,14 +97,58 @@ def _read(path, arm, origin, r, attempt):
     kept = sbc.KEPT * (4 if row["rerun"] else 1)
     if (row["adapt"], row["kept"], row["thin"]) != (sbc.ADAPT, kept, 1):
         raise ValueError(f"wrong SBC chain lengths in {path.name}")
+    if provenance is not None and row.get("provenance") != provenance:
+        raise ValueError(f"provenance of {path.name} differs; use a fresh --out directory")
     return row
 
 
-def _run(args, provenance):
-    """Resume and collect results in replication order (REGISTRATION.md, Checks before any fit)."""
-    args.out.mkdir(parents=True, exist_ok=True)
+def _scan(args, provenance, attempt):
+    """Saved replications of one attempt and the missing ones (REGISTRATION.md, Outputs)."""
     groups = {(arm, origin): [] for arm in args.arms for origin in args.origins}
     pending = {}
+    for arm, origin in groups:
+        for r in range(args.reps):
+            path = args.out / f"{arm}-{origin}-{r}-a{attempt}.json"
+            if path.exists():
+                groups[arm, origin].append(_read(path, arm, origin, r, attempt, provenance))
+            else:
+                pending[arm, origin, r] = path
+    return groups, pending
+
+
+def _summary(args, groups, attempt):
+    """Judge one attempt; only a full run gives a verdict (REGISTRATION.md, Checks before any fit)."""
+    results = {}
+    for (arm, origin), rows in groups.items():
+        rows.sort(key=lambda row: row["replication"])
+        results[f"{arm}/{origin}"] = sbc.gate(arm, rows)
+    complete = (args.reps == sbc.REPS and len(groups) == len(sbc.ARMS) * len(sbc.ORIGINS)
+                and all(len(rows) == args.reps for rows in groups.values()))
+    passed = all(result["passed"] for result in results.values())
+    return {"attempt": attempt, "complete": complete,
+            "passed": passed if complete else None, "groups": results}
+
+
+def _run(args, provenance):
+    """Resume, run and judge, keeping both attempts (REGISTRATION.md, Checks before any fit).
+
+    Attempt 1 is the one registered rerun: it needs a complete, failed attempt 0
+    from the same code in the same directory, and the record reports both runs.
+    """
+    args.out.mkdir(parents=True, exist_ok=True)
+    earlier = []
+    if args.attempt == 1:
+        if (args.reps, set(args.arms), set(args.origins)) != (sbc.REPS, set(sbc.ARMS), set(sbc.ORIGINS)):
+            raise ValueError("attempt 1 reruns the whole check")
+        first, missing = _scan(args, provenance, 0)
+        if missing:
+            raise ValueError("attempt 1 needs a complete attempt 0 in the same --out directory")
+        first = _summary(args, first, 0)
+        if first["passed"]:
+            raise ValueError("attempt 0 passed; there is nothing to rerun")
+        earlier.append(first)
+
+    groups, pending = _scan(args, provenance, args.attempt)
 
     def collect(row):
         key = row["arm"], row["origin"]
@@ -107,14 +156,6 @@ def _run(args, provenance):
         n = len(groups[key])
         if n % 20 == 0:
             print(f"{key[0]} {key[1]}  {n}/{args.reps}", flush=True)
-
-    for arm, origin in groups:
-        for r in range(args.reps):
-            path = args.out / f"{arm}-{origin}-{r}-a{args.attempt}.json"
-            if path.exists():
-                collect(_read(path, arm, origin, r, args.attempt))
-            else:
-                pending[arm, origin, r] = path
 
     if pending:
         initial = {o: _initial(o) for o in sorted({o for _, o, _ in pending})}
@@ -132,21 +173,11 @@ def _run(args, provenance):
                 _write(futures[future], row)
                 collect(row)
 
-    results = {}
-    fit_versions = []
-    for (arm, origin), rows in groups.items():
-        rows.sort(key=lambda row: row["replication"])
-        results[f"{arm}/{origin}"] = sbc.gate(arm, rows)
-        # The summary can be generated on a different commit from the fits.
-        for row in rows:
-            if row["provenance"] not in fit_versions:
-                fit_versions.append(row["provenance"])
-    complete = args.reps == sbc.REPS and len(groups) == len(sbc.ARMS) * len(sbc.ORIGINS)
-    passed = all(result["passed"] for result in results.values())
+    latest = _summary(args, groups, args.attempt)
     return {
-        "gate": "sbc", "attempt": args.attempt, "complete": complete,
-        "passed": passed if complete else None, "groups": results,
-        "provenance": {**provenance, "fits": fit_versions},
+        "gate": "sbc", "attempt": args.attempt, "complete": latest["complete"],
+        "passed": latest["passed"], "groups": latest["groups"],
+        "attempts": [*earlier, latest], "provenance": provenance,
     }
 
 

@@ -233,7 +233,7 @@ def test_runner_counts_derived_scales_worker_cap_and_resume(runner, capsys):
     first = script.OUT.read_bytes()
     assert str(out.parent).encode() not in first
     summary = json.loads(first)
-    assert summary["provenance"]["triple_lock"] == {"head": "synthetic"}
+    assert summary["provenance"]["triple_lock"] == {"head": "synthetic", "module": None}
     assert summary["complete"] and summary["passed"] and summary["n_comparisons"] == 263
     assert [c["n_comparisons"] for c in summary["checks"].values()] == [39, 42, 182]
     assert sum(len(r["comparisons"]) for r in summary["fits"]) == 263

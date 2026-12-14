@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from scripts import sbc as runner
-from uprating_model import params, sbc
+from uprating_model import params, sbc, seeds
 
 S0 = np.array([1.8, 3.7])
 
@@ -222,6 +222,11 @@ def test_two_short_fits_and_resume(tmp_path, monkeypatch, workers):
     runner.main([*argv, "1"])
     assert calls == [0]
     revision = "def"
+    # Fits from other code are never reused.
+    with pytest.raises(ValueError, match="provenance"):
+        runner.main([*argv, "2"])
+    assert calls == [0]
+    revision = "abc"
     # An interrupted write must not count as a completed replication.
     (out / "A0M-2004-1-a0.json.tmp").write_text("{", encoding="utf-8")
     status = runner.main([*argv, "2"])
@@ -238,8 +243,9 @@ def test_two_short_fits_and_resume(tmp_path, monkeypatch, workers):
     assert str(tmp_path) not in before
     report = json.loads(before)
     assert not report["complete"] and report["passed"] is None
-    assert report["provenance"]["code"]["commit"] == "def"
-    assert [p["code"]["commit"] for p in report["provenance"]["fits"]] == ["abc", "def"]
+    assert report["provenance"]["code"]["commit"] == "abc"
+    assert len(report["provenance"]["code"]["digest"]) == 64
+    assert report["attempts"] == [{k: report[k] for k in ("attempt", "complete", "passed", "groups")}]
     assert set(report["provenance"]["software"]) == {"python", "numpy", "scipy"}
     group = report["groups"]["A0M/2004"]
     assert status == int(not group["passed"])
@@ -258,7 +264,7 @@ def test_two_short_fits_and_resume(tmp_path, monkeypatch, workers):
 def test_full_gate_progress_and_worker_cap(tmp_path, monkeypatch, workers, capsys):
     """Exercise all 54 histograms using fake ranks (REGISTRATION.md, Checks before any fit)."""
     def uniform(arm, origin, r, s0, attempt):
-        assert attempt == 1
+        assert attempt == 0
         names = params.names(arm)
         return {
             "arm": arm, "origin": origin, "replication": r, "rerun": r == 10,
@@ -270,7 +276,7 @@ def test_full_gate_progress_and_worker_cap(tmp_path, monkeypatch, workers, capsy
     argv = ["--out", str(tmp_path)]
     assert runner._arguments(argv).workers == 4
     assert runner._arguments([*argv, "--workers", "2"]).workers == 2
-    args = runner._arguments([*argv, "--workers", "12", "--attempt", "1"])
+    args = runner._arguments([*argv, "--workers", "12"])
     report = runner._run(args, {})
     assert workers == [4]
     assert report["complete"] and report["passed"]
@@ -290,3 +296,66 @@ def test_worker_thread_limits(monkeypatch):
         monkeypatch.setenv(name, "8")
     runpy.run_path(runner.__file__, run_name="__mp_main__")
     assert all(os.environ[name] == "1" for name in variables)
+
+
+def test_attempt_one_needs_a_complete_failed_attempt_zero(tmp_path, monkeypatch, workers):
+    """One registered rerun, with both runs reported (REGISTRATION.md, On failure)."""
+    state = {"skew": True}
+
+    def fake(arm, origin, r, s0, attempt):
+        names = params.names(arm)
+        skew = state["skew"] and attempt == 0 and arm == "A0"
+        return {
+            "arm": arm, "origin": origin, "replication": r, "attempt": attempt,
+            "seed": seeds.sbc(arm, origin, r, attempt), "adapt": sbc.ADAPT, "kept": sbc.KEPT,
+            "thin": 1, "rerun": False, "miss": False,
+            "ranks": dict.fromkeys(names, 99 if skew else r % 100),
+            "ess_bulk": dict.fromkeys(names, 99),
+        }
+
+    monkeypatch.setattr(sbc, "replication", fake)
+    out = tmp_path / "reps"
+    argv = ["--out", str(out)]
+    with pytest.raises(ValueError, match="complete attempt 0"):
+        runner._run(runner._arguments([*argv, "--attempt", "1"]), {"code": 1})
+    with pytest.raises(ValueError, match="whole check"):
+        runner._run(runner._arguments([*argv, "--attempt", "1", "--reps", "5"]), {"code": 1})
+    first = runner._run(runner._arguments(argv), {"code": 1})
+    assert first["complete"] and first["passed"] is False
+    with pytest.raises(ValueError, match="provenance"):
+        runner._run(runner._arguments([*argv, "--attempt", "1"]), {"code": 2})
+    second = runner._run(runner._arguments([*argv, "--attempt", "1"]), {"code": 1})
+    assert second["passed"] and [a["attempt"] for a in second["attempts"]] == [0, 1]
+    assert second["attempts"][0]["passed"] is False and second["attempts"][1]["passed"]
+    state["skew"] = False
+    passed = tmp_path / "passed"
+    assert runner._run(runner._arguments(["--out", str(passed)]), {"code": 1})["passed"]
+    with pytest.raises(ValueError, match="nothing to rerun"):
+        runner._run(runner._arguments(["--out", str(passed), "--attempt", "1"]), {"code": 1})
+
+
+def test_no_retained_draw_is_a_miss_not_a_crash(monkeypatch):
+    """No replication is dropped (REGISTRATION.md, Checks before any fit)."""
+    names = params.names("A0")
+
+    class Fit:
+        def __init__(self, kept):
+            self.kept = kept
+            self.draws = np.zeros((4, 5, len(names)))
+            self.draws[:, :, 0] = 1.0  # every draw has spectral radius 1
+            self.accept = np.full(4, 0.2)
+
+    calls = []
+
+    def fit(arm, origin, s0, seed, adapt, kept):
+        calls.append(kept)
+        return np.zeros(len(names)), Fit(kept), dict.fromkeys(names, 500.0)
+
+    monkeypatch.setattr(sbc, "_fit", fit)
+    row = sbc.replication("A0", 2010, 3, S0)
+    assert calls == [sbc.KEPT, 4 * sbc.KEPT]
+    assert row["rerun"] and row["miss"] and row["ranks"] is None and row["retained"] == 0
+    good = {"replication": 0, "rerun": False, "ess_bulk": dict.fromkeys(names, 500.0),
+            "ranks": dict.fromkeys(names, 50)}
+    result = sbc.gate("A0", [good, {**row, "replication": 1}])
+    assert not result["passed"] and result["misses"] == [1] and result["ranked"] == 1

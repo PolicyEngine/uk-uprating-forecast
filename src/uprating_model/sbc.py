@@ -93,19 +93,33 @@ def ranks(arm, theta, draws):
     return dict(zip(params.names(arm), counts.tolist(), strict=True)), len(retained)
 
 
+def _ranks_or_none(arm, theta, draws):
+    """Ranks, or None if the discard leaves no draw (REGISTRATION.md, Checks before any fit)."""
+    if not len(diagnostics.retained(draws, arm)[0]):
+        return None, 0
+    return ranks(arm, theta, draws)
+
+
 def replication(arm, origin, r, s0, attempt=0, *, adapt=ADAPT, kept=KEPT):
-    """Run one replication including its ESS rule (REGISTRATION.md, Checks before any fit)."""
+    """Run one replication including its ESS rule (REGISTRATION.md, Checks before any fit).
+
+    A fit that leaves no draw after the spectral-radius discard has no ranks: it
+    reruns like an ESS miss, and if it fails again the replication is kept as a
+    miss, since no replication is dropped.
+    """
     seed = seeds.sbc(arm, origin, r, attempt)
     theta, fit, bulk = _fit(arm, origin, s0, seed, adapt, kept)
     initial_bulk = bulk
-    rerun = _miss(bulk)
+    rank, retained = _ranks_or_none(arm, theta, fit.draws)
+    rerun = _miss(bulk) or rank is None
     if rerun:
         del fit
         theta, fit, bulk = _fit(arm, origin, s0, seed, adapt, 4 * kept)
-    rank, retained = ranks(arm, theta, fit.draws)
+        rank, retained = _ranks_or_none(arm, theta, fit.draws)
     return {
         "arm": arm, "origin": origin, "replication": r, "attempt": attempt, "seed": seed,
-        "adapt": adapt, "kept": fit.kept, "thin": 1, "rerun": rerun, "miss": _miss(bulk),
+        "adapt": adapt, "kept": fit.kept, "thin": 1, "rerun": rerun,
+        "miss": _miss(bulk) or rank is None,
         "initial_ess_bulk": initial_bulk if rerun else None, "ess_bulk": bulk,
         "accept": fit.accept.tolist(), "retained": retained, "ranks": rank,
     }
@@ -128,16 +142,19 @@ def gate(arm, records):
     columns = set(names)
     if any(set(row["ess_bulk"]) != columns for row in records):
         raise ValueError(f"expected bulk ESS for every {arm} parameter")
+    ranked = [row for row in records if row["ranks"] is not None]
     parameters = {
-        name: histogram([row["ranks"][name] for row in records])
+        name: histogram([row["ranks"][name] for row in ranked])
         for name in names
-    }
+    } if ranked else {}
     reruns = [row["replication"] for row in records if row["rerun"]]
-    misses = [row["replication"] for row in records if _miss(row["ess_bulk"])]
-    worst = min(test["p_value"] for test in parameters.values())
+    misses = [row["replication"] for row in records
+              if _miss(row["ess_bulk"]) or row["ranks"] is None]
+    worst = min((test["p_value"] for test in parameters.values()), default=None)
     return {
-        "gate": "sbc", "passed": not misses and worst >= ALPHA,
+        "gate": "sbc", "passed": not misses and worst is not None and worst >= ALPHA,
         "tolerance": {"min_p_value": ALPHA, "min_ess_bulk": RANK_DRAWS},
         "worst": worst, "parameters": parameters, "replications": len(records),
+        "ranked": len(ranked),
         "reruns": reruns, "misses": misses,
     }
