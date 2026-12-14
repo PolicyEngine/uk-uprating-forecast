@@ -104,7 +104,8 @@ def main():
         "summary": {k: {"passed": g["passed"], "worst": _worst(g)} for k, g in gates.items()},
         "vintage": VINTAGE,
         "data_sets": list(DATA_SETS),
-        "code": {"commit": _git("rev-parse", "HEAD"), "uncommitted_changes": bool(dirty)},
+        "code": {"commit": _git("rev-parse", "HEAD"), "uncommitted_changes": bool(dirty),
+                 "digest": env.code_digest(ROOT)},
         "triple_lock": {
             "head": tl["head"],
             "module": str(tl_file.relative_to(Path(env.triple_lock_src()).parent)),
