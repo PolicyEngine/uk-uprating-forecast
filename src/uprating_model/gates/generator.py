@@ -57,16 +57,19 @@ def _ks(sample, distribution):
 def gate6(data):
     """Check w(o), CPI and earnings (REGISTRATION.md, Checks before any fit, gate 6).
 
-    Pass the A0M data dict for one origin. The origin seeds a single stream
-    consumed in arm order A0M, S5, uniforms then independent normals per arm.
-    The smallest of the six p-values is reported as worst.
+    Pass the data dict for one origin. With S5's survey readings in it, the
+    S5 check uses that origin's survey value zS_o; without them it uses the
+    fixed synthetic reading 5.25, and the result says which. The origin seeds
+    a single stream consumed in arm order A0M, S5, uniforms then independent
+    normals per arm. The smallest of the six p-values is reported as worst.
     """
     seed = [20261207, 6, int(data["origin"])]
     rng = np.random.default_rng(np.random.SeedSequence(seed))
     params = {key: np.asarray(value)[None] for key, value in _THETA.items()}
     params["L"] = np.linalg.cholesky(params["Sigma"])
     params["Lv"] = np.linalg.cholesky(params["Sigma_v"])
-    data = {**data, "zS_o": _SURVEY}
+    from_data = data.get("zS_o") is not None
+    data = {**data, "zS_o": float(data["zS_o"]) if from_data else _SURVEY}
 
     arms = {}
     pvalues = []
@@ -100,6 +103,7 @@ def gate6(data):
         "seed": seed,
         "draws_per_arm": _DRAWS,
         "theta": _THETA,
-        "zS_o": _SURVEY,
+        "zS_o": data["zS_o"],
+        "zS_o_source": "data" if from_data else "synthetic",
         "arms": arms,
     }

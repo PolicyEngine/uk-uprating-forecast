@@ -265,6 +265,7 @@ def test_gate6_on_synthetic_readings(origin):
     result = generator_gate.gate6(data)
     json.dumps(result, allow_nan=False)
     assert "zS_o" not in data
+    assert result["zS_o"] == 5.25 and result["zS_o_source"] == "synthetic"
     assert result["gate"] == 6
     assert result["seed"] == [20261207, 6, origin]
     assert result["draws_per_arm"] == 100_000
@@ -290,5 +291,6 @@ def test_gate6_rejects_a_biased_survey_margin(monkeypatch):
 
     monkeypatch.setattr(generator_gate, "_origin_draw", biased_draw)
     result = generator_gate.gate6(_data())
+    assert result["zS_o"] == 5.9 and result["zS_o_source"] == "data"
     assert not result["passed"]
     assert result["arms"]["S5"]["ks"]["earnings"]["pvalue"] < result["tolerance"]

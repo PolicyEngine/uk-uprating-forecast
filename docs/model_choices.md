@@ -42,3 +42,24 @@ date; after that, in `data/DEVIATIONS.md`.
 - **Item 7, replaced for S5.** S5's survey series is now compiled (`data/compiled/s5_agents.csv`, 2007
   to 2022), so gate 4 runs S5 on each data set with its real survey readings, as the registration words
   the gate. The synthetic survey is dropped. Gate 8 compares S5's survey inputs with that table.
+- **Item 5, stated.** The fixed proposal for the first 2d adaptation iterations has Cholesky factor
+  0.002 I on the sampled scale, scaled by the Robbins–Monro factor (which starts at 2.38/√d). The running
+  covariance from iteration 2d counts the starting state and repeated states.
+- **The ESS inside the quantile MCSE.** Sampler validation's pass rule names "bulk ESS for medians, tail
+  ESS for percentiles", so the quantile MCSE (Vehtari et al. 2021's Beta-quantile interval) takes the
+  parameter's bulk ESS for a median and its tail ESS for the 5th and 95th percentiles, in place of the
+  ESS of the quantile's indicator.
+- **Sensitivity numbers s.** In the written order of the Sensitivities list, one number per listed value:
+  1-3 start years 1989, 1997, 2001; 4-5 σ median 0.75, 3.0; 6 atanh ρ centred at 0.4; 7 m_e's SD 1.5;
+  8-9 m_e centred at 3.5, 4.5; 10-11 β centred at 0, 1; 12 β truncated to [0, 1]; 13 β's independent
+  1/n(T) likelihood; 14 the other vintage; 15 the suspended treatment (its report without 2021 shares
+  the number); 16 information at EFO publication; 17 the quarterly f(o, h); 18 S3's wedge from 2011;
+  19 S3's forward ending eight months later; 20 S3's September forward; 21-22 block lengths 2, 4; 23 ν
+  fixed at 30; 24 the CPI-only reading; 25 the forward β mapping by target year minus origin year; 26
+  the power simulation with iid e. Items 19 and 20 keep their numbers whether or not they apply.
+- **ν fixed at 30.** The list's "Gaussian shocks (ν fixed at 30)" fits Student-t shocks with ν = 30, as
+  the parenthesis states.
+- **β's independent likelihood.** Weighting each earlier cell's log-likelihood by 1/n(T) multiplies its
+  variance, the diagonal of C, by n(T); off-diagonal terms are dropped.
+- **Unit gate 6's survey reading.** Gate 6 runs on each data set with that origin's survey value
+  z_S(o) from the compiled table, at the fixed θ its code states.
