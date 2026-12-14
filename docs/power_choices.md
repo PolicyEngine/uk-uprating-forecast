@@ -65,9 +65,11 @@ named) and the reading we take. A later change goes in `data/DEVIATIONS.md` with
     and three-way rule.
 12. **The calibration rule's inputs.** The null's 500 replications give each side's share for test B
     about zero, and for test A and test B without 2021–23 about that statistic's own mean over the
-    500 replications. c* is the smallest critical value, to 0.001 by bisection, at which neither side
-    exceeds 25 replications, if either side exceeds 7.5% at 2.132; otherwise 2.132. Every other scenario
-    reports its shares at test B's κ, and at κ = 1 beside them.
+    500 replications. If either side exceeds 7.5% at t(4, 0.95), c* is the smallest critical value at
+    which neither side exceeds 25 replications, computed exactly: the larger of the two sides' 26th
+    largest studentised distances from the centre. Otherwise c* = t(4, 0.95), which the registration
+    rounds to 2.132, and κ = c*/t(4, 0.95). Every other scenario reports its shares at test B's κ, and at
+    κ = 1 beside them.
 13. **The gain.** For the gain-matched searches the simulated expected gain at λ is −Δ̄ divided by the
     base arm's own test-B score (its 1/n(T)-weighted target-year mean), each averaged over the 1,000
     search replications, in percent. Each search, the null's included, first evaluates both ends of
