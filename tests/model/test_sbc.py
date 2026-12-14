@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from scripts import sbc as runner
-from uprating_model import env, params, sbc, seeds
+from uprating_model import env, params, runs, sbc, seeds
 
 S0 = np.array([1.8, 3.7])
 
@@ -200,9 +200,9 @@ def workers(monkeypatch):
     return sizes
 
 
-def _provenance(code):
-    """A run record with real digests (REGISTRATION.md, On failure)."""
-    return {"code": {"commit": code, "digest": env.code_digest(runner.ROOT)},
+def _provenance(code, digest=None):
+    """A run record with real digests unless one is given (REGISTRATION.md, On failure)."""
+    return {"code": {"commit": code, "digest": digest or env.code_digest(runner.ROOT)},
             "inputs": {"digest": env.inputs_digest(runner.ROOT)},
             "conditioning": {str(o): S0.tolist() for o in sbc.ORIGINS}}
 
@@ -243,11 +243,9 @@ def test_two_short_fits_and_resume(tmp_path, monkeypatch, workers):
         m.setattr(runner, "_initial", lambda origin: S0 + 1e-9)
         with pytest.raises(ValueError, match="provenance"):
             runner.main([*argv, "2"])
-    revision = "def"
-    with pytest.raises(ValueError, match="provenance"):
-        runner.main([*argv, "2"])
     assert calls == [0] and runner.env.code_digest is digest
-    revision = "abc"
+    # A new commit that changes no fitting code or input resumes the same fits.
+    revision = "def"
     # An interrupted write must not count as a completed replication.
     (out / "A0M-2004-1-a0.json.tmp").write_text("{", encoding="utf-8")
     status = runner.main([*argv, "2"])
@@ -267,7 +265,7 @@ def test_two_short_fits_and_resume(tmp_path, monkeypatch, workers):
     assert str(tmp_path) not in before
     report = json.loads(before)
     assert not report["complete"] and report["passed"] is None
-    assert report["provenance"]["code"]["commit"] == "abc"
+    assert report["provenance"]["code"]["commit"] == "def"
     assert len(report["provenance"]["code"]["digest"]) == 64
     assert report["provenance"]["conditioning"]["2004"] == S0.tolist()
     assert report["attempts"] == [{k: report[k] for k in ("attempt", "complete", "passed", "groups")}]
@@ -341,7 +339,7 @@ def test_attempt_one_needs_a_complete_failed_attempt_zero(tmp_path, monkeypatch,
     monkeypatch.setattr(sbc, "replication", fake)
     out = tmp_path / "reps"
     argv = ["--out", str(out)]
-    one, two = _provenance("abc"), _provenance("def")
+    one, two = _provenance("abc"), _provenance("abc", "0" * 64)
     with pytest.raises(ValueError, match="complete attempt 0"):
         runner._run(runner._arguments([*argv, "--attempt", "1"]), one)
     with pytest.raises(ValueError, match="whole check"):
@@ -406,7 +404,10 @@ def test_record_keeps_both_attempts_across_directories(tmp_path, monkeypatch, wo
     """The record reports both runs (REGISTRATION.md, On failure)."""
     state = {"skew": True}
 
+    calls = []
+
     def fake(arm, origin, r, s0, attempt):
+        calls.append((arm, origin, r, attempt))
         names = params.names(arm)
         skew = state["skew"] and attempt == 0 and arm == "A0"
         return {
@@ -425,9 +426,15 @@ def test_record_keeps_both_attempts_across_directories(tmp_path, monkeypatch, wo
     assert runner.main([*a, "--attempt", "1"]) == 0
     both = runner.OUT.read_bytes()
     assert [x["attempt"] for x in json.loads(both)["attempts"]] == [0, 1]
-    # Same code and inputs in a fresh directory: attempt 0 alone cannot replace the record.
-    with pytest.raises(ValueError, match="more attempts"):
+    # Same code and inputs in a fresh directory: its attempt 0 cannot replace the record.
+    with pytest.raises(ValueError, match="another checkpoint directory"):
         runner.main(["--out", str(tmp_path / "b")])
+    assert runner.OUT.read_bytes() == both
+    # Nor can a commit that changes no fitting code or input.
+    with monkeypatch.context() as m:
+        m.setattr(runner, "_provenance", lambda: _provenance("def"))
+        with pytest.raises(ValueError, match="another checkpoint directory"):
+            runner.main(["--out", str(tmp_path / "b")])
     assert runner.OUT.read_bytes() == both
     # A subset reports in its own directory.
     runner.main(["--out", str(tmp_path / "c"), "--arms", "A0"])
@@ -440,3 +447,33 @@ def test_record_keeps_both_attempts_across_directories(tmp_path, monkeypatch, wo
     with pytest.raises(ValueError, match="outside src/"):
         runner.main(["--out", str(runner.ROOT / "src" / "reps")])
     assert not (runner.ROOT / "src" / "reps").exists()
+
+
+def test_directories_refuse_other_runners_and_identities_before_fitting(tmp_path, monkeypatch, workers):
+    """After a correction every check reruns (REGISTRATION.md, On failure)."""
+    calls = []
+
+    def fake(arm, origin, r, s0, attempt):
+        calls.append(arm)
+        names = params.names(arm)
+        return {"arm": arm, "origin": origin, "replication": r, "attempt": attempt,
+                "seed": seeds.sbc(arm, origin, r, attempt), "adapt": sbc.ADAPT, "kept": sbc.KEPT,
+                "thin": 1, "rerun": False, "miss": False, "ranks": dict.fromkeys(names, r % 100),
+                "ess_bulk": dict.fromkeys(names, 99)}
+
+    monkeypatch.setattr(sbc, "replication", fake)
+    monkeypatch.setattr(runner, "_provenance", lambda: _provenance("abc"))
+    small = ["--reps", "2"]
+    # A directory marked by the validation runner, with the same identity.
+    foreign = tmp_path / "foreign"
+    runs.claim(foreign, "validation", _provenance("abc"), runner.ROOT)
+    with pytest.raises(ValueError, match="validation runner"):
+        runner.main(["--out", str(foreign), *small])
+    # Disjoint subsets either side of a code change.
+    mixed = tmp_path / "mixed"
+    runner.main(["--out", str(mixed), "--arms", "A0", *small])
+    fitted = len(calls)
+    monkeypatch.setattr(runner, "_provenance", lambda: _provenance("abc", "0" * 64))
+    with pytest.raises(ValueError, match="provenance changed"):
+        runner.main(["--out", str(mixed), "--arms", "A0M", *small])
+    assert fitted == 4 and len(calls) == fitted and workers == [4]  # one pool, the first run's

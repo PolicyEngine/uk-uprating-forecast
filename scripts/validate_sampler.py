@@ -4,9 +4,10 @@
 Use --out DIR, outside the repository's src/, scripts/, tests/ and data/, for the
 resumable fit records and draws. After review, use --attempt 1 with the same
 directory to rerun failed checks. A code change requires a fresh directory and a
-full rerun. Only a complete run writes data/validation.json, covering both
-attempts, and never over a record that reports more attempts from the same code
-and inputs; otherwise the summary goes to summary.json in --out.
+full rerun. An incomplete run writes summary.json in --out. A complete run writes
+data/validation.json, covering every attempt, and is refused if that record,
+under the same code and inputs, came from another directory or reports an
+attempt this run does not.
 """
 
 import argparse
@@ -78,7 +79,7 @@ def _completed(out, provenance):
                 if not path.exists():
                     continue
                 record = json.loads(path.read_text(encoding="utf-8"))
-                if record.pop("provenance") != provenance:
+                if runs.identity(record.pop("provenance")) != runs.identity(provenance):
                     raise ValueError(f"Provenance changed since {path.name}. Use a fresh --out directory.")
                 if (record["check"], record["origin"], record["attempt"]) != job:
                     raise ValueError(f"Wrong fit in {path.name}")
@@ -130,7 +131,7 @@ def main(argv=None):
         parser.error("--workers must be positive")
 
     provenance = _provenance()
-    runs.claim(args.out, "validation", provenance, ROOT)
+    run = runs.claim(args.out, "validation", provenance, ROOT)
     records = _completed(args.out, provenance)
     eligible = set(validation.ORIGINS)
     if args.attempt == 1:
@@ -154,7 +155,7 @@ def main(argv=None):
                 passed = sum(c["passed"] for c in result["comparisons"])
                 print(f"{_path(args.out, *job).stem}  kept {result['kept']}  "
                       f"{passed}/{len(result['comparisons'])} passed", flush=True)
-    summary = _summary(records, provenance)
+    summary = {**_summary(records, provenance), "run": run}
     print(f"wrote {runs.publish(OUT, summary, args.out, summary['complete'])}")
     return 0 if all(summary["checks"][str(c)]["passed"] for c in checks) else 1
 

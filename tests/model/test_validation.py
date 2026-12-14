@@ -280,6 +280,15 @@ def test_runner_counts_derived_scales_worker_cap_and_resume(runner, capsys):
     assert script.main(args) == 0
     assert pools == [4, 1] and len(jobs) == 16 and jobs[-1] == (3, 2016, 0)
     assert script.OUT.read_bytes() == first
+    # A commit that changes no fitting code or input resumes without refitting.
+    provenance = script._provenance
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(script, "_provenance",
+                  lambda: {**provenance(), "code": {**provenance()["code"], "commit": "f" * 40}})
+        assert script.main(args) == 0
+    assert len(jobs) == 16
+    assert json.loads(script.OUT.read_text())["provenance"]["code"]["commit"] == "f" * 40
+    first = script.OUT.read_bytes()
     # A subset in another directory reports locally and leaves the record alone.
     other = out.parent / "other"
     assert script.main(["--out", str(other), "--checks", "1"]) == 0
@@ -347,6 +356,11 @@ def test_record_keeps_every_attempt(runner, monkeypatch):
     assert [a["attempt"] for a in json.loads(both)["checks"]["3"]["attempts"]] == [0, 1]
     # A fresh directory with the same code cannot replace that record with attempt 0 alone.
     monkeypatch.setattr(v, "MIN_ESS", 10_000)
-    with pytest.raises(ValueError, match="more attempts"):
-        script.main(["--out", str(out.parent / "again"), "--workers", "2"])
+    again = ["--out", str(out.parent / "again"), "--workers", "2"]
+    with pytest.raises(ValueError, match="another checkpoint directory"):
+        script.main(again)
+    assert script.OUT.read_bytes() == both
+    # Nor can that directory's own retry of another check, with as many attempts in all.
+    with pytest.raises(ValueError, match="another checkpoint directory"):
+        script.main([*again, "--checks", "1", "--attempt", "1"])
     assert script.OUT.read_bytes() == both

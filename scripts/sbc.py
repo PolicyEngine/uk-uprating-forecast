@@ -3,10 +3,10 @@
 
 Run with PYTHONPATH=src:$UPRATING_TRIPLE_LOCK_SRC and --out pointing to the
 replication directory, outside the repository's src/, scripts/, tests/ and data/.
-Repeat the command to resume. Only a complete run of the full registered
-configuration writes data/sbc.json, and never over a record that reports more
-attempts from the same code and inputs; otherwise the summary goes to
-summary.json in --out.
+Repeat the command to resume. An incomplete run or a subset writes summary.json
+in --out. A complete run of the full registered configuration writes
+data/sbc.json, and is refused if that record, under the same code and inputs,
+came from another directory or reports an attempt this run does not.
 Exit 1 if any requested group fails its checks.
 """
 
@@ -110,7 +110,7 @@ def _read(path, arm, origin, r, attempt, provenance=None):
     kept = sbc.KEPT * (4 if row["rerun"] else 1)
     if (row["adapt"], row["kept"], row["thin"]) != (sbc.ADAPT, kept, 1):
         raise ValueError(f"wrong SBC chain lengths in {path.name}")
-    if provenance is not None and row.get("provenance") != provenance:
+    if provenance is not None and runs.identity(row.get("provenance")) != runs.identity(provenance):
         raise ValueError(f"provenance of {path.name} differs; use a fresh --out directory")
     return row
 
@@ -152,7 +152,7 @@ def _run(args, provenance):
     Attempt 1 is the one registered rerun: it needs a complete, failed attempt 0
     from the same code in the same directory, and the record reports both runs.
     """
-    runs.claim(args.out, "sbc", provenance, ROOT)
+    run = runs.claim(args.out, "sbc", provenance, ROOT)
     earlier = []
     if args.attempt == 0 and _attempt_one_started(args.out):
         raise ValueError("attempt 1 has started in this directory; resume it with --attempt 1")
@@ -198,7 +198,7 @@ def _run(args, provenance):
     return {
         "gate": "sbc", "attempt": args.attempt, "complete": latest["complete"],
         "passed": latest["passed"], "groups": latest["groups"],
-        "attempts": [*earlier, latest], "provenance": provenance,
+        "attempts": [*earlier, latest], "provenance": provenance, "run": run,
     }
 
 
