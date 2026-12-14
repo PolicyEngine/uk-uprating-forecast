@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Run the B1 sampler checks (REGISTRATION.md, Checks before any fit).
 
-Use --out DIR for the resumable fit records and draws. After review, use
---attempt 1 with the same directory to rerun failed checks. A code change
-requires a fresh directory and a full rerun. The summary covers both attempts.
+Use --out DIR, outside the repository's src/, scripts/, tests/ and data/, for the
+resumable fit records and draws. After review, use --attempt 1 with the same
+directory to rerun failed checks. A code change requires a fresh directory and a
+full rerun. Only a complete run writes data/validation.json, covering both
+attempts, and never over a record that reports more attempts from the same code
+and inputs; otherwise the summary goes to summary.json in --out.
 """
 
 import argparse
@@ -22,7 +25,7 @@ for variable in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
 import numpy as np
 import scipy
 
-from uprating_model import env, validation
+from uprating_model import env, runs, validation
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "validation.json"
@@ -48,9 +51,7 @@ def _provenance():
 
 def _write(path, record):
     """Publish complete JSON atomically (REGISTRATION.md, Outputs)."""
-    temp = path.with_suffix(".json.tmp")
-    temp.write_text(json.dumps(record, indent=1, allow_nan=False) + "\n", encoding="utf-8")
-    temp.replace(path)
+    runs.write(path, record)
 
 
 def _path(out, check, origin, attempt):
@@ -105,8 +106,8 @@ def _summary(records, provenance):
     """Report both runs and judge the latest attempt (REGISTRATION.md, Checks before any fit)."""
     checks = {}
     for check in validation.ORIGINS:
-        tried = sorted({a for c, _, a in records if c == check}) or [0]
-        checks[str(check)] = {**_status(records, check, tried[-1]),
+        tried = sorted({a for c, _, a in records if c == check})
+        checks[str(check)] = {**_status(records, check, tried[-1] if tried else 0),
                               "attempts": [_status(records, check, a) for a in tried]}
     return {
         "passed": all(c["passed"] for c in checks.values()),
@@ -129,7 +130,7 @@ def main(argv=None):
         parser.error("--workers must be positive")
 
     provenance = _provenance()
-    args.out.mkdir(parents=True, exist_ok=True)
+    runs.claim(args.out, "validation", provenance, ROOT)
     records = _completed(args.out, provenance)
     eligible = set(validation.ORIGINS)
     if args.attempt == 1:
@@ -154,7 +155,7 @@ def main(argv=None):
                 print(f"{_path(args.out, *job).stem}  kept {result['kept']}  "
                       f"{passed}/{len(result['comparisons'])} passed", flush=True)
     summary = _summary(records, provenance)
-    _write(OUT, summary)
+    print(f"wrote {runs.publish(OUT, summary, args.out, summary['complete'])}")
     return 0 if all(summary["checks"][str(c)]["passed"] for c in checks) else 1
 
 

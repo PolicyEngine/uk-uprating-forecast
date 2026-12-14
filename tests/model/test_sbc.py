@@ -212,7 +212,7 @@ def test_two_short_fits_and_resume(tmp_path, monkeypatch, workers):
     out = tmp_path / "replications"
     summary = tmp_path / "sbc.json"
     monkeypatch.setattr(runner, "OUT", summary)
-    tl = {"file": str(tmp_path), "head": "abc"}
+    tl = {"file": str(tmp_path), "head": "abc", "module": "src/triple_lock/__init__.py"}
     monkeypatch.setattr(runner.env, "check_triple_lock", lambda: tl)
     revision = "abc"
     monkeypatch.setattr(runner.subprocess, "check_output",
@@ -233,7 +233,8 @@ def test_two_short_fits_and_resume(tmp_path, monkeypatch, workers):
     # Fits from other code, other inputs or another conditioning pair are never
     # reused, even at the same commit with the same recorded tree status.
     digest = runner.env.code_digest
-    for name, value in (("code_digest", lambda root: "0" * 64), ("inputs_digest", lambda root: "1" * 64)):
+    for name, value in (("code_digest", lambda root: "0" * 64), ("inputs_digest", lambda root: "1" * 64),
+                        ("check_triple_lock", lambda: dict(tl, module="elsewhere/triple_lock/__init__.py"))):
         with monkeypatch.context() as m:
             m.setattr(runner.env, name, value)
             with pytest.raises(ValueError, match="provenance"):
@@ -392,3 +393,50 @@ def test_no_retained_draw_is_a_miss_not_a_crash(monkeypatch):
     assert not result["passed"] and result["misses"] == [1] and result["ranked"] == 1
     # No shortened histogram stands in for the registered 200-replication test.
     assert result["parameters"] == {} and result["worst"] is None
+
+
+def test_validation_retry_files_do_not_count_as_sbc_attempts(tmp_path):
+    (tmp_path / "1-2010-a1.json").write_text("{}")
+    assert not runner._attempt_one_started(tmp_path)
+    (tmp_path / "A0M-2010-3-a1.json").write_text("{}")
+    assert runner._attempt_one_started(tmp_path)
+
+
+def test_record_keeps_both_attempts_across_directories(tmp_path, monkeypatch, workers):
+    """The record reports both runs (REGISTRATION.md, On failure)."""
+    state = {"skew": True}
+
+    def fake(arm, origin, r, s0, attempt):
+        names = params.names(arm)
+        skew = state["skew"] and attempt == 0 and arm == "A0"
+        return {
+            "arm": arm, "origin": origin, "replication": r, "attempt": attempt,
+            "seed": seeds.sbc(arm, origin, r, attempt), "adapt": sbc.ADAPT, "kept": sbc.KEPT,
+            "thin": 1, "rerun": False, "miss": False,
+            "ranks": dict.fromkeys(names, 99 if skew else r % 100),
+            "ess_bulk": dict.fromkeys(names, 99),
+        }
+
+    monkeypatch.setattr(sbc, "replication", fake)
+    monkeypatch.setattr(runner, "_provenance", lambda: _provenance("abc"))
+    monkeypatch.setattr(runner, "OUT", tmp_path / "sbc.json")
+    a = ["--out", str(tmp_path / "a")]
+    assert runner.main(a) == 1
+    assert runner.main([*a, "--attempt", "1"]) == 0
+    both = runner.OUT.read_bytes()
+    assert [x["attempt"] for x in json.loads(both)["attempts"]] == [0, 1]
+    # Same code and inputs in a fresh directory: attempt 0 alone cannot replace the record.
+    with pytest.raises(ValueError, match="more attempts"):
+        runner.main(["--out", str(tmp_path / "b")])
+    assert runner.OUT.read_bytes() == both
+    # A subset reports in its own directory.
+    runner.main(["--out", str(tmp_path / "c"), "--arms", "A0"])
+    assert runner.OUT.read_bytes() == both and (tmp_path / "c" / "summary.json").exists()
+    # A directory holding another runner's fits, or with no marker, is refused before any fit.
+    (tmp_path / "d").mkdir()
+    (tmp_path / "d" / "1-2010-a0.json").write_text("{}")
+    with pytest.raises(ValueError, match="not empty"):
+        runner.main(["--out", str(tmp_path / "d")])
+    with pytest.raises(ValueError, match="outside src/"):
+        runner.main(["--out", str(runner.ROOT / "src" / "reps")])
+    assert not (runner.ROOT / "src" / "reps").exists()

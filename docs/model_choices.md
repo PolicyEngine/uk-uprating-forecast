@@ -103,8 +103,8 @@ on a registered seed has run, and no fit of any kind has run on real data.
   all three from the same root, so it refits the same history from the same starts with four times the
   kept iterations.
 - **An SBC fit with no draw left after the spectral-radius discard.** The registration's SBC paragraph
-  does not cover a fit whose every kept draw has an explosive transition, which leaves no draw to rank.
-  Such a replication has no ranks and counts as a miss, so its group fails; it is not rerun unless it
+  does not cover a fit whose every kept draw has a transition with spectral radius at or above 0.98,
+  which leaves no draw to rank. Such a replication has no ranks and counts as a miss, so its group fails; it is not rerun unless it
   also misses the bulk-ESS rule, since the rerun is registered for that rule alone, and it is not
   dropped ("we drop no replication"). A group with any replication unranked reports no χ² tests, so no
   test on fewer than 200 replications stands in for the registered one.

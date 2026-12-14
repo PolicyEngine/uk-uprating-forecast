@@ -2,8 +2,11 @@
 """Run simulation-based calibration (REGISTRATION.md, Checks before any fit).
 
 Run with PYTHONPATH=src:$UPRATING_TRIPLE_LOCK_SRC and --out pointing to the
-replication directory. Repeat the command to resume. Only the full registered
-configuration writes data/sbc.json; a subset writes summary.json in --out.
+replication directory, outside the repository's src/, scripts/, tests/ and data/.
+Repeat the command to resume. Only a complete run of the full registered
+configuration writes data/sbc.json, and never over a record that reports more
+attempts from the same code and inputs; otherwise the summary goes to
+summary.json in --out.
 Exit 1 if any requested group fails its checks.
 """
 
@@ -25,7 +28,7 @@ from pathlib import Path
 import numpy as np
 import scipy
 
-from uprating_model import env, inputs, sbc, seeds
+from uprating_model import env, inputs, runs, sbc, seeds
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "sbc.json"
@@ -86,9 +89,12 @@ def _initial(origin):
 
 def _write(path, record):
     """Publish only complete JSON files (REGISTRATION.md, Outputs)."""
-    temp = path.with_suffix(".json.tmp")
-    temp.write_text(json.dumps(record, indent=1, allow_nan=False) + "\n", encoding="utf-8")
-    temp.replace(path)
+    runs.write(path, record)
+
+
+def _attempt_one_started(out):
+    """Whether any SBC attempt-1 replication is saved (REGISTRATION.md, On failure)."""
+    return any(any(out.glob(f"{arm}-*-a1.json")) for arm in sbc.ARMS)
 
 
 def _read(path, arm, origin, r, attempt, provenance=None):
@@ -146,9 +152,9 @@ def _run(args, provenance):
     Attempt 1 is the one registered rerun: it needs a complete, failed attempt 0
     from the same code in the same directory, and the record reports both runs.
     """
-    args.out.mkdir(parents=True, exist_ok=True)
+    runs.claim(args.out, "sbc", provenance, ROOT)
     earlier = []
-    if args.attempt == 0 and any(args.out.glob("*-a1.json")):
+    if args.attempt == 0 and _attempt_one_started(args.out):
         raise ValueError("attempt 1 has started in this directory; resume it with --attempt 1")
     if args.attempt == 1:
         if not _full(args):
@@ -202,7 +208,8 @@ def main(argv=None):
     provenance = _provenance()
     seeds.assert_unique(seeds.all_registered())
     summary = _run(args, provenance)
-    _write(OUT if _full(args) else args.out / "summary.json", summary)
+    written = runs.publish(OUT, summary, args.out, _full(args) and summary["complete"])
+    print(f"wrote {written}")
     for key, group in summary["groups"].items():
         status = "pass" if group["passed"] else "FAIL"
         print(f"{key}  {status}  {len(group['reruns'])} reruns, {len(group['misses'])} misses")

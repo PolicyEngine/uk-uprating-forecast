@@ -92,3 +92,5 @@ def test_inputs_digest_and_worker_check(tmp_path):
     env.check_worker(root, env.code_digest(root), env.inputs_digest(root))
     with pytest.raises(AssertionError, match="differ"):
         env.check_worker(root, env.code_digest(root), first)
+    with pytest.raises(AssertionError, match="differ"):
+        env.check_worker(root, "0" * 64, env.inputs_digest(root))

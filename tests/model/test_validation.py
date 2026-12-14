@@ -17,6 +17,7 @@ from uprating_model import diagnostics, params, sampler, validation as v
 
 MU = np.array([0.4, 0.1, 0.1, 0.4, 0.4, 0.4, 0.3, 0., 0., 0., 2.8, 2., 4.])
 NAMES = tuple("nu_m2" if k == "log_nu_m2" else k for k in params.names("B1"))
+PINNED = {"head": "synthetic", "module": "src/triple_lock/__init__.py"}
 
 
 def _gaussian(theta):
@@ -222,7 +223,7 @@ def runner(tmp_path, monkeypatch):
     monkeypatch.setattr(v, "fit_registered", fit)
     monkeypatch.setattr(script, "ProcessPoolExecutor", executor)
     monkeypatch.setattr(script, "OUT", tmp_path / "validation.json")
-    monkeypatch.setattr(script.env, "check_triple_lock", lambda: {"head": "synthetic", "file": str(tmp_path)})
+    monkeypatch.setattr(script.env, "check_triple_lock", lambda: dict(PINNED, file=str(tmp_path)))
     return script, tmp_path / "fits", draws, pools, jobs
 
 
@@ -231,11 +232,12 @@ def test_runner_counts_derived_scales_worker_cap_and_resume(runner, capsys):
     args = ["--out", str(out), "--workers", "19"]
     assert script.main(args) == 0
     assert pools == [4] and len(jobs) == 15
-    assert len(capsys.readouterr().out.splitlines()) == 15
+    lines = capsys.readouterr().out.splitlines()
+    assert len(lines) == 16 and lines[-1] == f"wrote {script.OUT}"
     first = script.OUT.read_bytes()
     assert str(out.parent).encode() not in first
     summary = json.loads(first)
-    assert summary["provenance"]["triple_lock"] == {"head": "synthetic", "module": None}
+    assert summary["provenance"]["triple_lock"] == {"head": "synthetic", "module": PINNED["module"]}
     assert summary["complete"] and summary["passed"] and summary["n_comparisons"] == 263
     assert [c["n_comparisons"] for c in summary["checks"].values()] == [39, 42, 182]
     assert sum(len(r["comparisons"]) for r in summary["fits"]) == 263
@@ -260,18 +262,30 @@ def test_runner_counts_derived_scales_worker_cap_and_resume(runner, capsys):
 
     assert script.main(args) == 0
     assert pools == [4] and len(jobs) == 15 and script.OUT.read_bytes() == first
-    # Same commit and tree status, different code or inputs: nothing is reused.
-    for name in ("code_digest", "inputs_digest"):
+    # Same commit and tree status, different code, inputs or pinned module: nothing is reused.
+    changes = [("code_digest", lambda root: "0" * 64), ("inputs_digest", lambda root: "0" * 64),
+               ("check_triple_lock", lambda: dict(PINNED, module="elsewhere/triple_lock/__init__.py"))]
+    for name, value in changes:
         with pytest.MonkeyPatch.context() as m:
-            m.setattr(script.env, name, lambda root: "0" * 64)
-            with pytest.raises(ValueError, match="Provenance changed"):
+            m.setattr(script.env, name, value)
+            with pytest.raises(ValueError, match="provenance changed"):
                 script.main(args)
     assert pools == [4] and len(jobs) == 15
+    # Checkpoints never go where the record's digests or tree status look.
+    with pytest.raises(ValueError, match="outside data/"):
+        script.main(["--out", str(script.ROOT / "data" / "fits")])
+    assert not (script.ROOT / "data" / "fits").exists()
     # Losing the completion marker leaves exactly one job to repeat.
     (out / "3-2016-a0.json").unlink()
     assert script.main(args) == 0
     assert pools == [4, 1] and len(jobs) == 16 and jobs[-1] == (3, 2016, 0)
     assert script.OUT.read_bytes() == first
+    # A subset in another directory reports locally and leaves the record alone.
+    other = out.parent / "other"
+    assert script.main(["--out", str(other), "--checks", "1"]) == 0
+    assert script.OUT.read_bytes() == first
+    assert not json.loads((other / "summary.json").read_text())["complete"]
+    assert json.loads((other / "summary.json").read_text())["checks"]["3"]["attempts"] == []
 
 
 def test_failed_check_rerun_preserves_both_attempts(runner, monkeypatch):
@@ -285,7 +299,9 @@ def test_failed_check_rerun_preserves_both_attempts(runner, monkeypatch):
     assert script.main(args) == 1
     monkeypatch.setattr(v, "MIN_ESS", 1)
     assert script.main(rerun) == 0
-    summary = json.loads(script.OUT.read_text())
+    # One check alone is not the registered record.
+    assert not script.OUT.exists()
+    summary = json.loads((out / "summary.json").read_text())
     assert not summary["complete"] and not summary["passed"]
     assert summary["checks"]["3"]["passed"] and pools == [2, 2]
     attempts = summary["checks"]["3"]["attempts"]
@@ -297,3 +313,40 @@ def test_failed_check_rerun_preserves_both_attempts(runner, monkeypatch):
     (out / "3-2016-a0.json").unlink()
     with pytest.raises(ValueError, match="attempt 0"):
         script.main(rerun)
+
+
+def test_record_keeps_every_attempt(runner, monkeypatch):
+    """The record reports both runs (REGISTRATION.md, On failure)."""
+    script, out, _, _, jobs = runner
+    args = ["--out", str(out), "--workers", "2"]
+    monkeypatch.setattr(v, "MIN_ESS", 10_000)
+    monkeypatch.setattr(sampler, "extend", lambda result, extra: result)
+    assert script.main(args) == 1
+    first = script.OUT.read_bytes()
+    report = json.loads(first)
+    assert report["complete"] and not report["checks"]["3"]["passed"]
+    monkeypatch.setattr(v, "MIN_ESS", 1)
+    fit = v.fit_registered
+
+    def interrupted(check, origin, attempt, path):
+        if len(jobs) == 16:
+            raise KeyboardInterrupt
+        return fit(check, origin, attempt, path)
+
+    monkeypatch.setattr(v, "fit_registered", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        script.main([*args, "--checks", "3", "--attempt", "1"])
+    # A default run after an interrupted retry reports it locally, not as the record.
+    script.main(args)
+    assert script.OUT.read_bytes() == first
+    local = json.loads((out / "summary.json").read_text())
+    assert [(a["attempt"], a["complete"]) for a in local["checks"]["3"]["attempts"]] == [(0, True), (1, False)]
+    monkeypatch.setattr(v, "fit_registered", fit)
+    assert script.main([*args, "--checks", "3", "--attempt", "1"]) == 0
+    both = script.OUT.read_bytes()
+    assert [a["attempt"] for a in json.loads(both)["checks"]["3"]["attempts"]] == [0, 1]
+    # A fresh directory with the same code cannot replace that record with attempt 0 alone.
+    monkeypatch.setattr(v, "MIN_ESS", 10_000)
+    with pytest.raises(ValueError, match="more attempts"):
+        script.main(["--out", str(out.parent / "again"), "--workers", "2"])
+    assert script.OUT.read_bytes() == both
