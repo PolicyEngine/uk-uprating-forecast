@@ -18,5 +18,7 @@ The manifest is the output of this command, run inside the power output folder:
 find . -type f ! -name .lock -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256
 ```
 
-`power.json` can be rebuilt from the sealed checkpoints: rerunning `scripts/power.py` on a copy of the
-folder computes nothing new and reproduces every field, except the commit recorded in its provenance.
+`power.json` can be rebuilt from the sealed checkpoints. At a checkout whose fitting code matches
+4a68aaf (the runner refuses any other), rerunning `scripts/power.py` on a copy of the folder computes
+nothing new. Every field it writes matches, except the commit recorded in its provenance and so each
+record's own checksum; at 4a68aaf itself the files are identical.
