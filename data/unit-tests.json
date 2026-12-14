@@ -60,9 +60,12 @@
   2022
  ],
  "code": {
-  "commit": "d0c96ca8d65dbf6bb6f07bd887e0e975fb84b46e",
+  "commit": "90c7bfa2bfb714e4b74deaa8746183b47550f6a1",
   "uncommitted_changes": false,
-  "digest": "9fc734384aba18f5ab18cf8b552512a818c4d1888b9cadbd64b32bc532932e93"
+  "digest": "9a4878e04a2ea069959ec496a6469f9e79b925a8dff207a2fd6d51e88d2d8dc9"
+ },
+ "inputs": {
+  "digest": "41d7668e5b91772c1cad9d227de25b6d40d2825c922190d714f7e1dd10b2c372"
  },
  "triple_lock": {
   "head": "87bb3894d647b592a494ad8fc3a0e46e122e0a9d",
