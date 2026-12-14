@@ -79,19 +79,24 @@ on a registered seed has run, and no fit of any kind has run on real data.
   after every 50 proposals up to proposal A − floor(A/10), A the adaptation length, the four chains
   share one factor: the Cholesky factor of the sample covariance of all four chains' states pooled over
   the latest quarter of the adaptation so far (states floor(3t/4) to t, repeats included), shrunk towards
-  10⁻³ I with weight 5/(n + 5) for n pooled states. Each chain keeps its own Robbins–Monro scale, with
-  step k^−0.6, k counting proposals since the last covariance update, so the last tenth of the
-  adaptation tunes each chain's scale to the frozen covariance. The registration's terms do not change:
+  10⁻³ I with weight 5/(n + 5) for n pooled states (the factorisation adds a numerical ridge of
+  10⁻¹⁰ I). Each chain keeps its own Robbins–Monro log scale, with step t^−0.6 at proposal t, so the
+  last tenth of the adaptation tunes each chain's scale to the frozen covariance alone, and the frozen
+  log scale is its mean over the second half of that last tenth (the last floor(A/10) − floor(A/20)
+  proposals). The registration's terms do not change:
   random-walk Metropolis on the same scales, Haario-type covariance adaptation (here pooled across
   chains, as in Craiu, Rosenthal and Yang 2009), scale tuned to acceptance 0.234, the same adaptation
-  and kept lengths, prior-draw starts, seeds and rules. We chose among four variants on the eleven
-  slowest replications of a first pilot stream and confirmed the choice on a second stream it was not
-  tuned on: 800 replications in SBC's registered configuration had 2 reruns, no miss after rerun and no
-  rank histogram near failing (smallest p 0.024 against 0.01/54). In the arm fits' configuration, ten
-  simulated A0M histories at each of the 2010 and 2022 origins and ten S5 histories met the convergence
-  gate (R-hat at most 1.002, bulk and tail ESS at least 2,972, acceptance 0.171–0.276), and four
-  simulated B1-shaped data sets in the validation configuration reached bulk and tail ESS of at least
-  17,122 with no extension.
+  and kept lengths, prior-draw starts, seeds and rules. We chose the covariance window among four
+  variants on the eleven slowest replications of a first pilot stream, and the scale's freezing rule
+  among four on 300 replications of each of A0 at 2022 and A0M at 2010 from a second; an intermediate
+  version, which restarted the Robbins–Monro step after each covariance update, missed once after its
+  rerun in 800 replications of a third stream, a case the averaged scale fixes. On a fourth stream,
+  used for no choice, 800 replications in SBC's registered configuration needed no rerun (smallest bulk
+  ESS 145, acceptance 0.181–0.290) and no rank histogram came near failing (smallest p 0.035 against
+  0.01/54). In the arm fits' configuration, ten simulated A0M histories at each of the 2010 and 2022
+  origins and ten S5 histories met the convergence gate (R-hat at most 1.003, bulk and tail ESS at
+  least 2,135, acceptance 0.210–0.250), and four simulated B1-shaped data sets in the validation
+  configuration reached bulk and tail ESS of at least 17,885 with no extension.
 - **SBC's streams.** Each replication's `SeedSequence` [20261204, arm, origin, replication, attempt]
   spawns three streams in order: the first draws the true θ, its truncated-prior rejections included;
   the second simulates the history; the third spawns item 4's five fit streams. The ESS rerun rebuilds

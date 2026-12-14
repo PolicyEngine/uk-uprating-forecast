@@ -58,12 +58,12 @@ def _adapt(logpost, theta, logp, chain_rngs, adapt, target):
     sample covariance of every chain's states, pooled, over the latest quarter
     of the adaptation so far (states floor(3t/4) to t, repeats included),
     shrunk towards 1e-3 I with weight 5/(n + 5) for n pooled states. Each chain
-    tunes its own scale by Robbins-Monro with step k^-0.6, where k counts
-    proposals since the last covariance update (or since the start), so the
-    final tenth tunes the scale to the frozen covariance alone. Pooling the
-    chains (inter-chain adaptation, Craiu, Rosenthal and Yang 2009) and the
-    recent window keep the starting transient out of the frozen proposal. The
-    ridge only enters the factorisation.
+    tunes its own log scale by Robbins-Monro with step t^-0.6, so the final
+    tenth tunes it to the frozen covariance alone, and freezes it at its mean
+    over the second half of that final tenth. Pooling the chains (inter-chain
+    adaptation, Craiu, Rosenthal and Yang 2009) and the recent window keep the
+    starting transient out of the frozen proposal. The ridge only enters the
+    factorisation.
     """
     chains, d = theta.shape
     history = np.empty((adapt + 1, chains, d))
@@ -73,20 +73,24 @@ def _adapt(logpost, theta, logp, chain_rngs, adapt, target):
     log_scale = np.full(chains, np.log(2.38 / np.sqrt(d)))
     epsilon, log_u = _noise(chain_rngs, adapt, d)
     last_update = adapt - adapt // 10
-    since = 0
+    average_after = last_update + (adapt - last_update) // 2
+    total = np.zeros(chains)
     for t in range(1, adapt + 1):
         jump = (epsilon[t - 1] @ factor.T) * np.exp(log_scale)[:, None]
         _, log_ratio = _step(logpost, theta, logp, jump, log_u[t - 1])
         probability = np.exp(np.minimum(0.0, log_ratio))
-        log_scale += (t - since) ** -0.6 * (probability - target)
+        log_scale += t ** -0.6 * (probability - target)
         history[t] = theta
+        if t > average_after:
+            total += log_scale
         if t >= 2 * d and t % BLOCK == 0 and t <= last_update:
             pooled = history[3 * t // 4:t + 1].reshape(-1, d)
             n = len(pooled)
             covariance = np.atleast_2d(np.cov(pooled, rowvar=False))
             shrunk = n / (n + 5) * covariance + 1e-3 * 5 / (n + 5) * np.eye(d)
             factor = np.linalg.cholesky(shrunk + ridge)
-            since = t - 1
+    if adapt > average_after:
+        log_scale = total / (adapt - average_after)
     return factor[None] * np.exp(log_scale)[:, None, None]
 
 

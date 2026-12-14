@@ -112,7 +112,7 @@ def test_chains_share_pooled_covariance_and_own_scales():
 
     theta = np.zeros((4, 3))
     rngs = fit_streams([33])[1:]
-    factors = sampler._adapt(logpost, theta, logpost(theta), rngs, 4000, 0.234)
+    factors = sampler._adapt(logpost, theta, logpost(theta), rngs, 20000, 0.234)
     shapes = factors / factors[:, :1, :1]
     np.testing.assert_allclose(shapes, np.broadcast_to(shapes[0], shapes.shape))
     learned = factors[0] @ factors[0].T
@@ -134,6 +134,30 @@ def test_adaptation_drops_a_distant_start():
     assert np.all((fit.accept > 0.15) & (fit.accept < 0.4))
 
 
+def test_frozen_scale_is_the_mean_over_the_last_twentieth(monkeypatch):
+    from uprating_model import sampler
+
+    factors = []
+    cholesky = np.linalg.cholesky
+
+    def record(matrix):
+        factors.append(cholesky(matrix))
+        return factors[-1]
+
+    monkeypatch.setattr(sampler.np.linalg, "cholesky", record)
+    theta = np.zeros((4, 2))
+    rngs = fit_streams([35])[1:]
+    flat = lambda x: np.zeros(len(x))  # every proposal is accepted
+    frozen = sampler._adapt(flat, theta, flat(theta), rngs, 60, 0.234)
+    # One covariance update, at proposal 50 (the last allowed is 60 - 6 = 54);
+    # the log scale is averaged after proposals 58, 59 and 60.
+    assert len(factors) == 1
+    log_scales = [np.log(2.38 / np.sqrt(2)) + (1 - 0.234) * sum(k ** -0.6 for k in range(1, t + 1))
+                  for t in (58, 59, 60)]
+    expected = np.exp(np.mean(log_scales))
+    np.testing.assert_allclose(frozen, expected * factors[0][None].repeat(4, axis=0), rtol=1e-12)
+
+
 def test_chains_after_the_freeze_run_on_their_own_streams():
     def logpost(x):
         return -0.5 * (x * x).sum(axis=1)
@@ -142,7 +166,7 @@ def test_chains_after_the_freeze_run_on_their_own_streams():
     a = run(logpost, starts, fit_streams([31])[1:], adapt=10, kept=300, thin=1)
     starts[0] = 2
     b = run(logpost, starts, fit_streams([31])[1:], adapt=10, kept=300, thin=1)
-    # With fewer than 2d adaptation proposals no covariance update pools the chains.
+    # The first covariance update, which pools the chains, comes at proposal 50, after these 10.
     assert not np.array_equal(a.draws[0], b.draws[0])
     np.testing.assert_array_equal(a.draws[1:], b.draws[1:])
     np.testing.assert_array_equal(a.accept[1:], b.accept[1:])
