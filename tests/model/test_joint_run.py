@@ -148,6 +148,21 @@ def test_combinations(stored):
     assert not (stored.out / "combos/k0/measured/A2/2012.json").exists()
 
 
+def test_fit_settings(stored):
+    """Each record names its model, data vintage, history, prior and nu (Sensitivities)."""
+    fits = {(f.cfg, f.arm): f for f in stored.fits if not f.forward}
+    changed = 0
+    for path in (stored.out / "fits").rglob("20[12][0-9].json"):
+        row = records.load(path)
+        if row["origin"] == 2026:
+            continue
+        fit = fits[row["cfg"].removesuffix("d"), row["arm"]]
+        for field in ("model", "vintage", "start", "priors", "nu_fixed"):
+            assert row[field] == getattr(fit, field)
+        changed += row["priors"] is not None
+    assert changed == 4 * len(synthetic_run.ORIGINS)
+
+
 def test_forward(stored):
     """Rebuild both mappings from all retained draws (Forward distributions)."""
     f, target = forecasts.obr_matrix(), forecasts.obr_forward()

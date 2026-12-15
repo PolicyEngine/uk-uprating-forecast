@@ -46,6 +46,16 @@ def test_array_hash_covers_npy_bytes(tmp_path):
     assert records.write_array(path, stored.copy()) == checksum
 
 
+def test_bytes_reach_the_disk_before_the_rename(tmp_path, monkeypatch):
+    """A power loss must not leave a sealed name on an empty file (Outputs)."""
+    steps, replace = [], Path.replace
+    monkeypatch.setattr(records.os, "fsync", lambda fd: steps.append("sync"))
+    monkeypatch.setattr(Path, "replace", lambda a, b: steps.append("rename") or replace(a, b))
+    records.write(tmp_path / "fit.json", {"passed": True})
+    records.write_array(tmp_path / "fit.npy", np.zeros(3))
+    assert steps == ["sync", "rename"] * 2
+
+
 def test_array_hash_without_file():
     """Changing the draw block size must leave the w digest intact (Forecast draws)."""
     array = np.arange(70, dtype=">f8").reshape(10, 7).T

@@ -9,7 +9,8 @@ After a completed base run, --doubled extends all five primary seed sets.
 import os
 
 if __name__ in ("__main__", "__mp_main__"):
-    for variable in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+    for variable in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
+                     "VECLIB_MAXIMUM_THREADS"):
         os.environ[variable] = "1"
 
 import argparse
@@ -17,6 +18,7 @@ import hashlib
 import io
 import json
 import multiprocessing
+import platform
 import subprocess
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -40,6 +42,7 @@ ROOT = Path(__file__).resolve().parents[1]
 MAX_WORKERS = 4
 N_DRAWS = 2500
 SETS = tuple(f"k{k}" for k in range(5))
+TRUNCATED = ("k0-s12", "k0d-s12")  # Reported beside every verdict, so it doubles with k0.
 ORIGINAL = {cfg + "d": cfg for cfg in SETS}
 MAPPINGS = ("primary", "by_target_year")
 FORWARD_SHA256 = "e654b7d4be69b2f52f5a50390a750153e0ededb9427c527bc52322bd5870d2fe"
@@ -58,9 +61,8 @@ def _provenance():
         ["git", "--no-optional-locks", "status", "--porcelain"], cwd=ROOT, text=True)
     if dirty.strip() or provenance["code"]["uncommitted_changes"]:
         raise ValueError("the working tree must be clean")
-    import triple_lock
-
-    provenance["triple_lock"]["file"] = str(Path(triple_lock.__file__).resolve(strict=True))
+    # The system version is a record only. The identity covers the software, not the machine.
+    provenance["platform"] = platform.platform()
     build = np.show_config(mode="dicts")["Build Dependencies"]
     provenance["software"].update({name: build[name] for name in ("blas", "lapack")})
     data = env.triple_lock_src().parent / "data"
@@ -82,6 +84,49 @@ def _fit_inputs(fit, origin, data):
         # its two input blocks, without the scoring targets of input_record.
         data = inputs._b1_data(origin, fit.vintage, prime=fit.arm == "A1prime", record=True)
     return data["sources"]["input_sha256"]
+
+
+def _settings(fit):
+    """Record what distinguishes a refit (REGISTRATION.md, Sensitivities)."""
+    return {"model": fit.model, "vintage": fit.vintage, "start": fit.start, "priors": fit.priors,
+            "nu_fixed": fit.nu_fixed}
+
+
+def _data(store, fit, origin):
+    """Rebuild a fit's inputs, refusing files that changed since the fit (REGISTRATION.md, Outputs)."""
+    data = configs.data(fit, origin)
+    name = _name("fits", fit, origin)
+    # The imported fit's record also names its draws file.
+    if not _fit_inputs(fit, origin, data).items() <= store.rows[name]["input_sha256"].items():
+        raise ValueError(f"input files changed since {name}")
+    return data
+
+
+def _recheck(store):
+    """Refuse code or inputs that changed after the claim (REGISTRATION.md, On failure)."""
+    if runs.identity(_provenance()) != runs.identity(store.provenance):
+        raise ValueError("the code or inputs changed during the run")
+
+
+def _code_files():
+    """Hash each source file, so a later step can show which ones changed (REGISTRATION.md, Outputs)."""
+    return {path.relative_to(ROOT).as_posix(): records.sha256(path)
+            for folder in ("src", "scripts") for path in sorted((ROOT / folder).rglob("*.py"))}
+
+
+def _preflight(fits, shifts, combos, forecasts):
+    """Load every module and input before the first fit (REGISTRATION.md, On failure)."""
+    for fit in fits:
+        _route(fit)
+        for origin in fit.origins:
+            _fit_inputs(fit, origin, configs.data(fit, origin))
+    vintages = {(fit.cfg, fit.arm): fit.vintage for fit in fits}
+    for source, variant in {(job.source, job.variant) for job in shifts} - {("OBR", None)}:
+        forecasts.signal_matrix(source, variant=variant)
+    for vintage, treatment in {(vintages[job.base_cfg, job.base], job.treatment) for job in shifts}:
+        combos.y_matrix(vintage, treatment)
+    forecasts.obr_matrix()
+    forecasts.obr_forward()
 
 
 def _forecast_inputs(store, source):
@@ -124,7 +169,7 @@ def _forward_fit(directory):
         raise ValueError("wrong A0M forward retained count")
     row.pop("s1993", None)
     row.update(original_provenance=row.pop("provenance"), original_run=row.pop("run"),
-               cfg="fwd", arm="A0M", model="A0M", origin=2026)
+               cfg="fwd", arm="A0M", origin=2026, **_settings(IMPORTED))
     _explain_undefined(row)
     return row, draws
 
@@ -135,7 +180,7 @@ def _array_files(name):
         return {"pairs": name + ".pairs.npy", "means": name + ".means.npy"}
     if name.startswith("uniforms/"):
         return {"uniforms": name + ".npy"}
-    if name.startswith("combos/k0-s12/"):
+    if name.startswith(tuple(f"combos/{cfg}/" for cfg in TRUNCATED)):
         return {"pairs": name + ".npy", "beta": name + ".beta.npy"}
     return {"draws" if name.startswith("fits/") else "pairs": name + ".npy"}
 
@@ -257,7 +302,8 @@ class _Store:
             self.summary = records.write(self.path("arms.json"), {
                 "run": self.run, "provenance": self.provenance, "stages": stages,
                 "complete": complete, "not_tested": configs.NOT_TESTED,
-                "counts": dict(counts), "failed_fits": failed, "records": index})
+                "counts": dict(counts), "failed_fits": failed, "records": index,
+                "code_files": _code_files()})
             self.hashes.pop("arms.json", None)
         print(f"{len(index)} records, {len(failed)} failed fits, manifest {self.manifest()}")
 
@@ -268,8 +314,9 @@ def _plan(stage, doubled=False):
     shifts = configs.combinations()
     if doubled:
         fits = [replace(fit, cfg=fit.cfg + "d") for fit in fits if fit.cfg in SETS]
-        shifts = [replace(job, cfg=job.cfg + "d", base_cfg=job.base_cfg + "d")
-                  for job in shifts if job.cfg in SETS]
+        names = {**{cfg: cfg + "d" for cfg in SETS}, TRUNCATED[0]: TRUNCATED[1]}
+        shifts = [replace(job, cfg=names[job.cfg], base_cfg=job.base_cfg + "d")
+                  for job in shifts if job.cfg in names]
         return fits, shifts, ["doubled"]
 
     stages = ["core", "sensitivities"] if stage == "all" else [stage]
@@ -364,7 +411,7 @@ def _fit_record(fit, result):
     """Label failed gates and undefined diagnostics (REGISTRATION.md, Fitting)."""
     row = fit_forward._record(result)
     row["gate_passed"] = row["passed"]
-    row["model"] = fit.model
+    row.update(_settings(fit))
     row["parameters"] = params.names(fit.model, nu_fixed=fit.nu_fixed)
     row["retained"] = len(diagnostics.retained(result["draws"], fit.model)[0])
     if not row["retained"]:
@@ -403,17 +450,22 @@ def _fits(store, fits, workers):
                 raise ValueError(f"wrong fit seed for {name}")
             store.save(name, {**key, **_fit_record(fit, result)}, draws=result["draws"])
 
-        for name, key, fit, kept, reruns in _fit_jobs(store, fits):
-            data = configs.data(fit, key["origin"])
-            key["input_sha256"] = _fit_inputs(fit, key["origin"], data)
-            future = executor.submit(arms.fit, fit.model, data, key["seed"], adapt=arms.ADAPT,
-                                     kept=kept, thin=arms.THIN, priors=fit.priors,
-                                     nu_fixed=fit.nu_fixed, reruns=reruns)
-            pending[future] = name, key, fit
-            if len(pending) == 2 * workers:
+        try:
+            for name, key, fit, kept, reruns in _fit_jobs(store, fits):
+                data = configs.data(fit, key["origin"])
+                key["input_sha256"] = _fit_inputs(fit, key["origin"], data)
+                future = executor.submit(arms.fit, fit.model, data, key["seed"], adapt=arms.ADAPT,
+                                         kept=kept, thin=arms.THIN, priors=fit.priors,
+                                         nu_fixed=fit.nu_fixed, reruns=reruns)
+                pending[future] = name, key, fit
+                if len(pending) == 2 * workers:
+                    collect()
+            while pending:
                 collect()
-        while pending:
-            collect()
+        except BaseException:
+            # A full disk, say, should not wait for fits that nothing will store.
+            executor.shutdown(cancel_futures=True)
+            raise
 
 
 def _picked(store, fit, origin, n):
@@ -481,7 +533,7 @@ def _paths(store, fits, n, forecasts):
             store.save(name, key, uniforms=uniforms)
         for fit, path, meta in pending:
             p, count = _picked(store, fit, origin, n)
-            data = configs.data(fit, origin)
+            data = _data(store, fit, origin)
             f = obr()[CELLS[:, 0] == origin] if fit.model == "B1" else None
             pairs, means = _route(fit).paths(fit.model, p, data, u, z, f)
             digest = records.array_sha256(_weights(fit, p, data, uniforms))
@@ -548,7 +600,7 @@ def _combinations(store, fits, shifts, n, combos, forecasts):
             here = CELLS[:, 0] == origin
             earlier = (CELLS.sum(axis=1) < origin) & np.isfinite(mu).all(axis=1)
             p, count = _picked(store, fit, origin, n)
-            data = configs.data(fit, origin)
+            data = _data(store, fit, origin)
             pairs = store.array(_name("paths", fit, origin), "pairs")
             z_beta = generator.crn(origin, fit.k, n_draws=n)[2]
             learned = {}
@@ -611,7 +663,7 @@ def _forward(store, fits, combos, forecasts):
             continue
         rows = diagnostics.retained(store.array(source, "draws"), base)[0]
         p_all = params.unpack(base, rows)
-        data = configs.data(fit, 2026)
+        data = _data(store, fit, 2026)
         pairs, z_beta = generator.forward(base, p_all, data, 0, return_z_beta=True)
         retained = {"R": len(rows), "pick_rule": "all"}
         if mappings:
@@ -670,6 +722,7 @@ def main(argv=None):
     from uprating_model import combos, forecasts
 
     seeds.assert_unique(seeds.all_registered())
+    _preflight(fits, shifts, combos, forecasts)
     if external is not None:
         row, draws = external
         row["input_sha256"] = _fit_inputs(IMPORTED, 2026, configs.data(IMPORTED, 2026))
@@ -677,9 +730,14 @@ def main(argv=None):
         store.save(imported, row, draws=draws)
     n = N_DRAWS * (2 if args.doubled else 1)
     _fits(store, fits, min(args.workers, MAX_WORKERS))
+    # The later phases read the input files again, so each starts from a fresh check.
+    _recheck(store)
     _paths(store, fits, n, forecasts)
+    _recheck(store)
     _combinations(store, fits, shifts, n, combos, forecasts)
+    _recheck(store)
     _forward(store, fits, combos, forecasts)
+    _recheck(store)
     _check_inventory(store, fits, shifts)
     store.finish(stages)
     return 0

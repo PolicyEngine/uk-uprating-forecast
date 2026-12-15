@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -58,6 +59,9 @@ def _atomic(path):
     try:
         with stream:
             yield stream
+            # A rename can reach the disk before the bytes do.
+            stream.flush()
+            os.fsync(stream.fileno())
         temp.replace(path)
     except BaseException:
         temp.unlink(missing_ok=True)
