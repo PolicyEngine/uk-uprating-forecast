@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import json
+import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
@@ -13,7 +14,9 @@ import pytest
 
 import uprating_model
 from scripts import fit_arms as runner
-from uprating_model import arms, configs, diagnostics, env, generator, params, records, runs, sbc, seeds
+from uprating_model import (
+    arms, combos, configs, diagnostics, env, generator, inputs, params, records, runs, sbc, seeds,
+)
 from uprating_model.inference import CELLS
 
 _fit = arms.fit
@@ -38,13 +41,26 @@ def _short_fit(model, data, seed, **kwargs):
         return _fit(model, data, seed, **kwargs)
 
 
+def _fixture_fit(model, data, seed, **kwargs):
+    """Keep scheduling tests cheap while exercising the real rerun loop (Fitting)."""
+    def run(logpost, starts, chains, *, adapt, kept, thin):
+        draws = np.repeat(starts[:, None], kept // thin, axis=1)
+        return SimpleNamespace(draws=draws, kept=kept, accept=np.full(4, .25))
+
+    def diag(draws, names):
+        return {name: dict(rhat=1., ess_bulk=2000, ess_tail=1500) for name in names}
+
+    with patch.object(arms.sampler, "run", run), patch.object(diagnostics, "diagnostics", diag):
+        return _short_fit(model, data, seed, **kwargs)
+
+
 def _data(fit, origin):
     """Construct all histories without loaders (REGISTRATION.md, Models)."""
     rng = np.random.default_rng([94, origin])
     theta = params.prior_draw("A0M", rng, 1)[0]
-    data = sbc.simulate("A0M", theta, origin + (fit.cfg == "fwd"), [2., 4.], rng)
-    data.update(synthetic=True, origin=origin)
-    if fit.cfg == "fwd":
+    data = sbc.simulate("A0M", theta, origin + fit.forward, [2., 4.], rng)
+    data.update(synthetic=True, origin=origin, sources={"input_sha256": {"fake.csv": "example"}})
+    if fit.forward:
         data["z_o"] = None
     if fit.model == "S5":
         data.update(zS=rng.normal(size=len(data["z"])), zS_o=3.5)
@@ -67,7 +83,7 @@ def _interfaces(log):
     obr = np.arange(104, dtype=np.float64).reshape(52, 2) / 10
 
     def signal(name, variant=None):
-        assert name == "S3" and variant == 18
+        assert name == "S3" and variant == "wedge_2011"
         result = obr.copy()
         result[:, 1] = np.nan
         return result
@@ -78,21 +94,18 @@ def _interfaces(log):
 
     def learn(base, p, data, earlier, mu, var_mu, y, f, *, b_mu=0.5, independent=False):
         log.learn.append((base, data["origin"], earlier, mu, var_mu, p))
-        used = [CELLS[earlier & np.isfinite(f[:, j])] for j in range(2)]
+        used = [CELLS[earlier & np.isfinite(f[:, j])].tolist() for j in range(2)]
         return np.full((2, 4), b_mu), np.stack([np.eye(4)] * 2), used
 
-    def shift(pairs, mu_o, f_o, mean, chol, Z_beta, *, kind="draw", rng=None):
-        assert np.isfinite(f_o).all()
-        if kind == "truncated":
-            log.truncated.append(rng.random(3))
-        else:
-            assert rng is None
-        if kind in ("one", "mean"):
-            chol = np.zeros_like(chol)
-        if kind == "one":
-            mean = np.ones_like(mean)
+    def truncated(mean, chol, z, seed):
+        assert seed[0] == 96
+        log.truncated.append(seed)
+        return combos.truncated(mean, chol, z, seed)
+
+    def shift(pairs, mu_o, f_o, mean, chol, Z_beta, *, kind="draw", weights=None):
+        assert (weights is not None) == (kind == "truncated")
         log.shift.append((kind, Z_beta))
-        return generator.combine(pairs, mu_o, f_o, mean, chol, Z_beta)
+        return combos.shift(pairs, mu_o, f_o, mean, chol, Z_beta, kind=kind, weights=weights)
 
     def forward(base, p_all, data, pairs, Z_beta, mu, var_mu, y, f, f_forward, mapping):
         r = len(p_all["nu"])
@@ -105,7 +118,8 @@ def _interfaces(log):
         log.forward[base, mapping] = Z_beta
         return pairs[:, :, :, :4].copy(), np.ones((2, 4)), np.zeros((2, 4, 4))
 
-    return (SimpleNamespace(y_matrix=outturns, learn=learn, shift=shift, forward=forward),
+    return (SimpleNamespace(y_matrix=outturns, learn=learn, shift=shift, forward=forward,
+                            truncated=truncated),
             SimpleNamespace(obr_matrix=lambda: obr, signal_matrix=signal,
                             obr_forward=lambda: np.ones((4, 2))))
 
@@ -129,7 +143,7 @@ def job(tmp_path, monkeypatch):
         configs.Combo("k0", "A0M", "suspended", "A2M_betamean", kind="mean"),
         configs.Combo("k1", "A0M", "measured", "A2M", base_cfg="k1"),
         configs.Combo("k0-s12", "A0", "measured", "A2", kind="truncated"),
-        configs.Combo("k0-s18", "A0M", "measured", "S3", source="S3", variant=18),
+        configs.Combo("k0-s18", "A0M", "measured", "S3", source="S3", variant="wedge_2011"),
         configs.Combo("k0-s23", "A0", "measured", "A2", base_cfg="k0-s23"),
     )
     monkeypatch.setattr(configs, "fits", lambda: fits)
@@ -139,13 +153,18 @@ def job(tmp_path, monkeypatch):
     monkeypatch.setattr(seeds, "forecast_paths", lambda o, k=0: [96, o, k])
     monkeypatch.setattr(seeds, "all_registered", lambda: [[95, 0], [96, 0]])
     monkeypatch.setattr(generator, "_streams", _streams)
-    monkeypatch.setattr(arms, "fit", _short_fit)
+    monkeypatch.setattr(arms, "fit", _fixture_fit)
     monkeypatch.setattr(arms, "ADAPT", 10)
     monkeypatch.setattr(arms, "KEPT", 8)
     monkeypatch.setattr(arms, "THIN", 1)
     monkeypatch.setattr(runner, "N_DRAWS", 6)
     monkeypatch.setattr(env, "check_worker", _worker)
-    provenance = {"code": {"digest": env.code_digest(runner.ROOT)}, "inputs": {"digest": "synthetic"}}
+    provenance = {
+        "code": {"digest": env.code_digest(runner.ROOT)},
+        "inputs": {"digest": "synthetic", "signal_family_sha256": "family",
+                   "signals": {f: "signal" for files in runner.SIGNAL_FILES.values() for f in files},
+                   "obr_forecast_errors_sha256": "spring", "obr_central_forecast_sha256": "autumn"},
+    }
     monkeypatch.setattr(runner, "_provenance", lambda: provenance)
     monkeypatch.setattr(runs, "uuid", SimpleNamespace(uuid4=lambda: SimpleNamespace(hex="same")))
     log = SimpleNamespace(learn=[], shift=[], forward={}, truncated=[], streams=[])
@@ -170,8 +189,11 @@ def job(tmp_path, monkeypatch):
     draws = params.prior_draw("A0M", np.random.default_rng(97), 8).reshape(4, 2, 17)
     draws[0, 0, :4] = [1., 0., 0., 1.]
     digest = records.write_array(path, draws)
-    runs.write(path.with_suffix(".json"), dict(passed=True, usable=True, draws_sha256=digest,
-                                               seed=seeds.arm_fit(2026, "A0M", 0)))
+    diag = {name: dict(rhat=1., ess_bulk=2000, ess_tail=1500) for name in params.names("A0M")}
+    runs.write(path.with_suffix(".json"), dict(
+        passed=True, usable=True, draws_sha256=digest, seed=seeds.arm_fit(2026, "A0M", 0),
+        retained=7, parameters=params.names("A0M"), diagnostics=diag, accept=[.25] * 4,
+        provenance={"code": {"commit": "earlier"}}, run="original"))
     monkeypatch.setattr(runner, "FORWARD_SHA256", digest)
     args = ["--workers", "2", "--a0m-forward", str(directory), "--out", str(out)]
     return SimpleNamespace(out=out, external=path, args=args, log=log, provenance=provenance,
@@ -194,11 +216,17 @@ def _verify(out):
 def test_five_phases_spawn(job, monkeypatch):
     """Use two real spawn workers and exercise the full interface (REGISTRATION.md, Outputs)."""
     monkeypatch.setattr(runner, "ProcessPoolExecutor", ProcessPoolExecutor)
+    monkeypatch.setattr(arms, "fit", _short_fit)
     assert runner.main(job.args) == 0
     out = job.out
     summary = _verify(out)
     assert summary["complete"] and summary["failed_fits"] == ["fits/k0/A0/2011"]
-    assert summary["counts"] == {"fits": 9, "paths": 7, "combos": 10, "forward": 6}
+    assert summary["counts"] == {"fits": 10, "paths": 7, "combos": 10, "forward": 6, "uniforms": 4}
+    assert summary["not_tested"] == configs.NOT_TESTED
+    imported = records.load(out / "fits/fwd/A0M/2026.json")
+    assert imported["original_provenance"] == {"code": {"commit": "earlier"}}
+    assert imported["original_run"] == "original" and imported["run"] == "same"
+    assert (out / "fits/fwd/A0M/2026.npy").read_bytes() == job.external.read_bytes()
     assert not (out / "paths/k0/A0/2011.json").exists()
     assert not (out / "combos/k0/measured/A2/2011.npy").exists()
     assert records.load(out / "fits/k0/A0/2011.json")["passed"] is False
@@ -221,7 +249,7 @@ def test_five_phases_spawn(job, monkeypatch):
     b1 = np.load(out / "paths/k0/A1prime/2010.means.npy")
     np.testing.assert_array_equal(b1, np.broadcast_to(job.forecasts.obr_matrix()[:4], b1.shape))
     common = [s[2:] for s in job.log.streams if s[:2] == (2010, 0)]
-    assert len(common) >= 5
+    assert len(common) == 4  # Once for paths, then once per base configuration with shifts.
     for streams in common:
         for actual, expected in zip(streams, _crn(2010, 0, 6)[:3], strict=True):
             np.testing.assert_array_equal(actual, expected)
@@ -231,8 +259,19 @@ def test_five_phases_spawn(job, monkeypatch):
         row = records.load(out / f"combos/k0/suspended/{arm}/2010.json")
         np.testing.assert_array_equal(row["beta_mean"], np.full((2, 4), weight))
         np.testing.assert_array_equal(row["beta_chol"], np.zeros((2, 4, 4)))
-    child = np.random.SeedSequence([96, 2010, 0]).spawn(5)[4]
-    np.testing.assert_array_equal(job.log.truncated[0], np.random.default_rng(child).random(3))
+    assert job.log.truncated[0] == [96, 2010, 0]
+    truncated = out / "combos/k0-s12/measured/A2/2010.json"
+    record = records.load(truncated)
+    assert (record["cfg"], record["base_cfg"]) == ("k0-s12", "k0")
+    weights = np.load(truncated.with_suffix(".beta.npy"))
+    assert record["beta_sha256"] == records.sha256(truncated.with_suffix(".beta.npy"))
+    assert weights.shape == (6, 2, 4) and record["method"] == ["rejection"] * 2
+    np.testing.assert_array_equal(record["beta_mean"], weights.mean(axis=0))
+    np.testing.assert_array_equal(record["beta_sd"], weights.std(axis=0))
+    assert all(x > 1e-4 for x in record["acceptance"])
+    expected, _ = combos.truncated(np.array(record["proposal_mean"]), np.array(record["proposal_chol"]),
+                                   common[0][2], [96, 2010, 0])
+    np.testing.assert_array_equal(weights, expected)
     signal = np.load(out / "combos/k0-s18/measured/S3/2010.npy")
     np.testing.assert_array_equal(signal[..., 1], np.load(out / "paths/k0/A0M/2010.pairs.npy")[..., 1])
     for base in ("A0", "A0M"):
@@ -257,16 +296,29 @@ def test_resume_and_completion_order(job, monkeypatch):
     def unexpected(*args, **kwargs):
         pytest.fail("recomputed a sealed result")
 
-    for module, functions in ((configs, ("data",)), (generator, ("crn", "paths", "forward")),
+    for module, functions in ((runner, ("_fits", "_paths", "_combinations", "_forward", "_forward_fit")),
+                              (runner._Store, ("array", "finish", "manifest")),
+                              (configs, ("data",)), (generator, ("crn", "paths", "forward")),
                               (job.combos, ("learn", "shift", "forward", "y_matrix")),
                               (records, ("write_array", "write"))):
         for function in functions:
             monkeypatch.setattr(module, function, unexpected)
-    assert runner.main(job.args) == 0
+    checked = []
+    sha256 = records.sha256
+
+    def track(path):
+        if path.suffix == ".npy":
+            checked.append(path)
+        return sha256(path)
+
+    monkeypatch.setattr(records, "sha256", track)
+    assert runner.main(["--out", str(job.out)]) == 0
+    assert sorted(checked) == sorted(job.out.rglob("*.npy"))
     assert manifest == (job.out / "manifest.sha256").read_bytes()
     for name in ("fits/k0/A0/2011.npy", "paths/k0/A0/2010.pairs.npy", "paths/k0/A0/2010.means.npy",
                  "combos/k0/measured/A2/2010.npy", "forward/A0M.npy", "forward/A0-primary.npy",
-                 "paths/k0/A0/2010.json", "arms.json"):
+                 "fits/fwd/A0M/2026.npy", "uniforms/k0/2010.npy",
+                 "combos/k0-s12/measured/A2/2010.beta.npy", "paths/k0/A0/2010.json", "arms.json"):
         path = job.out / name
         before = path.read_bytes()
         if name.endswith(".json"):
@@ -293,7 +345,7 @@ def test_stages_and_doubling(job, first, second):
     runner.main([*job.args, "--stage", second])
     summary = _verify(job.out)
     assert summary["complete"]
-    runner.main([*job.args, "--doubled", "--cfg", "k0", "--arm", "A0"])
+    runner.main(["--out", str(job.out), "--workers", "2", "--doubled"])
     doubled = _verify(job.out)
     assert summary["records"].items() <= doubled["records"].items()
     for origin, expected in [(2010, 64), (2013, 16)]:
@@ -302,8 +354,19 @@ def test_stages_and_doubling(job, first, second):
         path = job.out / f"paths/k0d/A0/{origin}.pairs.npy"
         assert np.load(path).shape == (12, 2, 4, 2)
         assert np.load(job.out / f"combos/k0d/measured/A2/{origin}.npy").shape == (12, 2, 4, 2)
-    assert not (job.out / "fits/k0d/A0M").exists()
+    for arm in ("A0M", "S5", "A1prime"):
+        assert (job.out / f"fits/k0d/{arm}/2010.json").exists()
+    assert (job.out / "fits/k1d/A0M/2010.json").exists()
+    assert not (job.out / "fits/k0-s23d").exists()
+    assert not (job.out / "fits/k0d/A0/2011.json").exists()
     assert not (job.out / "paths/k0d/A0/2011.json").exists()
+    assert not (job.out / "combos/k0d/measured/A2/2011.npy").exists()
+    earlier, mu, _, _ = next(row[2:] for row in reversed(job.log.learn) if row[:2] == ("A0", 2013))
+    np.testing.assert_array_equal(CELLS[earlier], [[2010, 1], [2010, 2]])
+    pairs = np.load(job.out / "paths/k0d/A0/2010.pairs.npy")
+    np.testing.assert_array_equal(mu[:4], pairs.mean(axis=(0, 1)))
+    np.testing.assert_array_equal(np.load(job.out / "uniforms/k0d/2010.npy")[:6],
+                                  np.load(job.out / "uniforms/k0/2010.npy"))
     for o, k, u, z, beta in job.log.streams:
         if len(u) == 12:
             for array, prefix in zip((u, z, beta), _crn(o, k, 6)[:3], strict=True):
@@ -354,7 +417,12 @@ def test_refuse_wrong_forward(job):
     """The previous fit's record cannot substitute a new seed or digest (REGISTRATION.md, Outputs)."""
     path = job.external.with_suffix(".json")
     record = json.loads(path.read_text())
-    for key, value in (("seed", [97]), ("draws_sha256", "changed"), ("passed", False)):
+    for key, value in (("seed", [97]), ("draws_sha256", "changed"), ("passed", False),
+                       ("usable", False), ("parameters", record["parameters"][::-1]),
+                       ("retained", 8), ("accept", [0.9] * 4), ("accept", [.2]),
+                       ("diagnostics", {"phi_cc": record["diagnostics"]["phi_cc"]}),
+                       ("diagnostics", {**record["diagnostics"], "phi_cc": None}),
+                       ("provenance", None)):
         runs.write(path, {**record, key: value})
         with pytest.raises(ValueError, match="forward"):
             runner.main(job.args)
@@ -387,3 +455,283 @@ def test_only_cells_and_no_scores():
                     assert not {"scores", "inference"}.intersection(alias.name.split("."))
             if isinstance(node, ast.Call):
                 assert "inference" not in ast.unparse(node.func).split(".")
+
+
+def test_weight_hashes(job):
+    """Rebuild the weight hashes independently (REGISTRATION.md, Log-score w paths)."""
+    runner.main(job.args)
+    for fit in configs.fits():
+        if fit.forward:
+            continue
+        for origin in fit.origins:
+            path = job.out / f"paths/{fit.cfg}/{fit.arm}/{origin}.json"
+            uniforms = np.load(job.out / f"uniforms/k{fit.k}/{origin}.npy")
+            np.testing.assert_array_equal(uniforms, _crn(origin, fit.k, 6)[3])
+            if not path.exists():
+                continue
+            record = records.load(path)
+            draws = np.load(job.out / f"fits/{fit.cfg}/{fit.arm}/{origin}.npy")
+            rows = diagnostics.retained(draws, fit.model)[0]
+            p = params.unpack(fit.model, rows[diagnostics.pick(len(rows), 6)], nu_fixed=fit.nu_fixed)
+            w = generator.forecast_weights(fit.model, p, _data(fit, origin), uniforms)
+            assert record["w_sha256"] == hashlib.sha256(w.astype("<f8").tobytes()).hexdigest()
+            assert record["input_sha256"]["fake.csv"] == "example"
+            if fit.model == "B1":
+                assert record["input_sha256"]["obr_forecast_errors.csv"] == "spring"
+            assert not path.with_suffix(".w.npy").exists()
+
+
+def test_doubled_requires_all_stages(job):
+    """An absent or partially sealed base cannot double (REGISTRATION.md, Monte Carlo check)."""
+    for stage in (None, "core"):
+        if stage:
+            runner.main([*job.args, "--stage", stage])
+        with pytest.raises(ValueError, match="completed base"):
+            runner.main([*job.args, "--doubled"])
+        assert not (job.out / "fits/k0d").exists()
+
+
+def test_complete_doubled_schedule():
+    """Extend all five sets, with spring combinations only (Monte Carlo check)."""
+    fits, jobs, stages = runner._plan("all", doubled=True)
+    assert stages == ["doubled"]
+    assert {(f.cfg, f.arm) for f in fits} == {
+        (f"k{k}d", arm) for k in range(5) for arm in ("A0", "A0M", "S5", "A1prime")}
+    assert all(not f.forward and f.s is None for f in fits)
+    assert len({runner._uniforms(f, o) for f in fits for o in f.origins}) == 65
+    assert len(jobs) == 90
+    assert all(j.cfg == j.base_cfg and j.cfg in runner.ORIGINAL for j in jobs)
+    assert len({runner._uniforms(f, o) for f in configs.fits() if not f.forward
+                for o in f.origins}) == 65
+
+
+def test_completion_requires_configuration_inventory(job):
+    """Stage labels alone must never publish a complete run (Outputs)."""
+    store = runner._Store(job.out, job.provenance)
+    with pytest.raises(ValueError, match="incomplete run"):
+        store.finish(["core", "sensitivities"])
+    assert not (job.out / "arms.json").exists()
+
+
+def test_doubled_gate_drops(job, monkeypatch):
+    """A rerun success has one doubled attempt and no cells if it fails (Fitting)."""
+    runner.main(job.args)
+    calls = []
+
+    def fail(model, data, seed, **kwargs):
+        if model != "A0":
+            return _fixture_fit(model, data, seed, **kwargs)
+        calls.append((seed[1], kwargs["kept"], kwargs["reruns"]))
+        with patch.object(diagnostics, "convergence_gate", return_value=False):
+            return _fit(model, data, seed, **kwargs)
+
+    monkeypatch.setattr(arms, "fit", fail)
+    runner.main([*job.args, "--doubled"])
+    assert calls == [(2010, 64, False), (2013, 16, True)]
+    for o in (2010, 2013):
+        row = records.load(job.out / f"fits/k0d/A0/{o}.json")
+        assert not row["passed"] and row["kept"] == 64 and row["rerun"] == (o == 2013)
+        assert not (job.out / f"paths/k0d/A0/{o}.json").exists()
+        assert not (job.out / f"combos/k0d/measured/A2/{o}.npy").exists()
+    assert _verify(job.out)["complete"]
+
+
+def test_no_retained_and_undefined(job, monkeypatch):
+    """Exclude a zero-retention fit and explain diagnostic nulls (REGISTRATION.md, Fitting)."""
+    def unstable(model, data, seed, **kwargs):
+        result = _fixture_fit(model, data, seed, **kwargs)
+        if model == "A0" and seed[1] == 2010:
+            result["draws"][..., :4] = [1., 0., 0., 1.]
+            result["diagnostics"]["phi_cc"]["rhat"] = np.nan
+            result["first_diagnostics"]["phi_cc"]["ess_tail"] = np.inf
+        return result
+
+    monkeypatch.setattr(arms, "fit", unstable)
+    runner.main(job.args)
+    row = records.load(job.out / "fits/k0/A0/2010.json")
+    assert row["retained"] == 0 and not row["passed"] and "radius" in row["failure"]
+    for key, stat in (("diagnostics", "rhat"), ("first_diagnostics", "ess_tail")):
+        assert row[key]["phi_cc"][stat] is None
+        assert row["undefined_diagnostics"][f"{key}.phi_cc.{stat}"]
+    assert "fits/k0/A0/2010" in _verify(job.out)["failed_fits"]
+    assert not (job.out / "paths/k0/A0/2010.json").exists()
+    assert records.load(job.out / "combos/k0/measured/A2/2013.json")["used"] == [[], []]
+
+
+def test_latest_standalone(job, monkeypatch):
+    """No mappings or backtest shifts for the latest autumn fits (Forward distributions)."""
+    latest = tuple(configs.Fit("k0-s14", base, base, (2026,), vintage="latest", s=14)
+                   for base in ("A0", "A0M"))
+    fits = (*configs.fits(), *latest)
+    monkeypatch.setattr(configs, "fits", lambda: fits)
+    runner.main([*job.args, "--stage", "sensitivities"])
+    assert not job.log.forward
+    for fit in latest:
+        meta = records.load(job.out / f"forward/{fit.arm}-s14.json")
+        assert meta["cfg"] == "k0-s14" and meta["fit_seed"] == seeds.arm_fit(2026, fit.arm, 0, 14)
+        assert np.load(job.out / f"forward/{fit.arm}-s14.npy").shape == (meta["R"], 2, 20, 12, 2)
+    assert len(list((job.out / "forward").glob("*.npy"))) == 2
+    assert not list((job.out / "paths").rglob("2026.json"))
+
+
+def test_missing_signals_bitwise(job, monkeypatch):
+    """Exercise all three uncovered marginals and both S3 masks on disk (Signals)."""
+    fit = configs.Fit("k0", "A0M", "A0M")
+    variants = {None: 24, "eight_month": 33, "september": 23}
+    rng = np.random.default_rng(92)
+    matrices = {}
+    for variant, count in variants.items():
+        matrix = np.full((52, 2), np.nan)
+        matrix[rng.choice(52, count, replace=False), 0] = 1.
+        matrices["S3", variant] = matrix
+    for name in ("S2", "S4"):
+        matrices[name, None] = np.where(rng.random((52, 2)) < .5, np.nan, 1.)
+    jobs = [
+        configs.Combo(cfg, "A0M", "measured", name, source=name, variant=variant)
+        for cfg, name, variant in [
+            ("k0", "S2", None), ("k0", "S3", None), ("k0", "S4", None),
+            ("k0-s19", "S3", "eight_month"), ("k0-s20", "S3", "september"),
+        ]
+    ]
+    monkeypatch.setattr(job.forecasts, "signal_matrix", lambda name, variant: matrices[name, variant])
+    monkeypatch.setattr(job.combos, "learn", combos.learn)
+    store = runner._Store(job.out, job.provenance)
+    pairs = np.full((6, 2, 4, 2), -0.0)
+    for o in fit.origins:
+        draws = params.prior_draw(fit.model, rng, 8).reshape(4, 2, 17)
+        store.save(f"fits/k0/A0M/{o}", dict(passed=True, input_sha256={}), draws=draws)
+        store.save(f"paths/k0/A0M/{o}", {}, pairs=pairs, means=pairs[:, 0])
+    runner._combinations(store, [fit], jobs, 6, job.combos, job.forecasts)
+    for shift in jobs:
+        f = matrices[shift.source, shift.variant]
+        for o in fit.origins:
+            path = job.out / f"combos/{shift.cfg}/measured/{shift.arm}/{o}.npy"
+            result = np.load(path)
+            mask = np.isnan(f[CELLS[:, 0] == o])
+            assert result[:, :, mask].tobytes() == pairs[:, :, mask].tobytes()
+            assert (result[:, :, ~mask] != 0).all()
+            row = records.load(path.with_suffix(".json"))
+            assert row["used"] == [np.flatnonzero((CELLS.sum(axis=1) < o) & np.isfinite(f[:, k])).tolist()
+                                   for k in range(2)]
+            assert row["base_cfg"] == "k0" and row["cfg"] == shift.cfg
+
+
+def test_one_reading_route(job, monkeypatch):
+    """Send masked histories and selected draws through all four CPI-only calls (Sensitivities)."""
+    fit = configs.Fit("k0-s24", "A0M", "A0M", (2010, 2013), s=24)
+    shift = configs.Combo(fit.cfg, fit.arm, "measured", "A2M", base_cfg=fit.cfg)
+    calls = []
+
+    def data(item, o):
+        assert item == fit
+        d = _data(item, o)
+        d["z"][:, 1] = d["z_o"][1] = np.nan
+        return d
+
+    def check(model, p, d):
+        assert model == "A0M" and np.isnan(d["z_o"][1]) and np.isnan(d["z"][:, 1]).all()
+        assert len(p["nu"]) <= 128 and d["origin"] in fit.origins
+
+    def paths(model, p, d, u, z, f):
+        assert model == "A0M" and np.isnan(d["z_o"][1]) and f is None
+        assert len(p["nu"]) == 130
+        np.testing.assert_array_equal(u, _crn(d["origin"], 0, 130)[0])
+        np.testing.assert_array_equal(z, _crn(d["origin"], 0, 130)[1])
+        calls.append("paths")
+        return np.ones((130, 2, 4, 2)), np.ones((130, 4, 2))
+
+    def weights(model, p, d, u):
+        check(model, p, d)
+        assert u.shape == (len(p["nu"]), 200, 5)
+        calls.append(("weights", len(u)))
+        return u + 1
+
+    def components(model, p, d, w, f=None):
+        check(model, p, d)
+        assert f is None and w.shape == (len(p["nu"]), 200, 5) and (w >= 1).all()
+        calls.append("components")
+        return np.zeros((*w.shape[:2], 4, 2)), np.zeros((*w.shape[:2], 4, 2, 2))
+
+    def covariance(model, p, cells, info):
+        assert model == "A0M" and len(p["nu"]) == 130
+        assert info["var_mu"].shape == (len(cells), 2)
+        if len(cells):
+            np.testing.assert_array_equal(cells, [[2010, 1], [2010, 2]])
+            assert info["q"].shape == (130, 3) and np.isfinite(info["q"]).all()
+        calls.append(("covariance", len(cells)))
+        return np.eye(len(cells)), np.eye(len(cells))
+
+    fake = SimpleNamespace(paths=paths, forecast_weights=weights, gaussian_components=components,
+                           error_covariance=covariance)
+    monkeypatch.setattr(uprating_model, "one_reading", fake, raising=False)
+    monkeypatch.setattr(configs, "fits", lambda: [fit])
+    monkeypatch.setattr(configs, "combinations", lambda: [shift])
+    monkeypatch.setattr(configs, "data", data)
+    monkeypatch.setattr(job.combos, "learn", combos.learn)
+    monkeypatch.setattr(runner, "N_DRAWS", 130)
+    runner.main([*job.args, "--stage", "sensitivities"])
+    for o in fit.origins:
+        meta = records.load(job.out / f"paths/k0-s24/A0M/{o}.json")
+        assert meta["w_sha256"] == hashlib.sha256((_crn(o, 0, 130)[3] + 1).tobytes()).hexdigest()
+    assert calls == ["paths", ("weights", 128), "components", ("weights", 2), "components"] * 2 + [
+        ("covariance", 0), ("covariance", 2)]
+
+
+def test_wider_identity(job, monkeypatch):
+    """Bind the imported pool, signal family and both OBR files (Software and seeds)."""
+    runner.main(job.args)
+    for name in ("forward", "signal_family", "obr_forecast_errors", "obr_central_forecast"):
+        with monkeypatch.context() as m:
+            m.setitem(job.provenance["inputs"], name + "_sha256", "different")
+            with pytest.raises(ValueError, match="provenance changed"):
+                runner.main(job.args)
+
+
+def test_provenance_files(tmp_path, monkeypatch):
+    """Exercise the actual identity builder on synthetic files (Software and seeds)."""
+    base = {"code": {"uncommitted_changes": False}, "inputs": {}, "software": {}, "triple_lock": {}}
+    monkeypatch.setattr(runner.fit_forward, "_provenance", lambda: base)
+    monkeypatch.setattr(runner.subprocess, "check_output", lambda *a, **kw: "")
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setitem(sys.modules, "triple_lock", SimpleNamespace(__file__=__file__))
+    pinned = tmp_path / "pinned"
+    monkeypatch.setattr(env, "triple_lock_src", lambda: pinned / "src")
+    paths = [tmp_path / "data/signal_family.csv", pinned / "data/obr_forecast_errors.csv",
+             pinned / "data/obr_central_forecast.csv"]
+    for path in paths + [tmp_path / "data" / f for files in runner.SIGNAL_FILES.values() for f in files]:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(path.name)
+    result = runner._provenance()
+    assert result["triple_lock"]["file"] == str(Path(__file__).resolve())
+    assert {"blas", "lapack"}.issubset(result["software"])
+    for path in paths:
+        assert result["inputs"][path.stem + "_sha256"] == hashlib.sha256(path.name.encode()).hexdigest()
+    assert result["inputs"]["forward_sha256"] == runner.FORWARD_SHA256
+
+
+@pytest.mark.parametrize("arm,vintage", [("A1", "latest"), ("A1prime", "as_published")])
+def test_b1_file_list(monkeypatch, arm, vintage):
+    """Use the B1 source inventory without copying observations (REGISTRATION.md, Outputs)."""
+    def inventory(origin, version, *, prime, record):
+        assert (origin, version, prime, record) == (2014, vintage, arm == "A1prime", True)
+        return {"sources": {"input_sha256": {"fake.csv": "test"}, "observations": []}}
+
+    monkeypatch.setattr(inputs, "_b1_data", inventory)
+    fit = configs.Fit("a1" if arm == "A1" else "k0", arm, "B1", vintage=vintage)
+    assert runner._fit_inputs(fit, 2014, {}) == {"fake.csv": "test"}
+
+
+def test_interrupted_manifest_and_doubling(job):
+    """Repair a missing manifest without publishing unindexed doubled work (Outputs)."""
+    runner.main(job.args)
+    manifest = job.out / "manifest.sha256"
+    before = manifest.read_bytes()
+    manifest.unlink()
+    killed = job.out / "paths/k0/A0/tmpkilled.tmp"
+    killed.write_bytes(b"partial")
+    runner.main(job.args)
+    assert manifest.read_bytes() == before and not killed.exists()
+    store = runner._Store(job.out, job.provenance)
+    store.save("fits/k0d/A0/2010", {"passed": False}, draws=np.zeros((4, 2, 10)))
+    runner.main(job.args)
+    assert manifest.read_bytes() == before

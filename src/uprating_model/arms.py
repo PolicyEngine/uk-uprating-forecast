@@ -15,8 +15,12 @@ def _streams(seed):
     return [np.random.default_rng(child) for child in root.spawn(5)]
 
 
-def fit(arm, data, seed_ints, *, adapt=ADAPT, kept=KEPT, thin=THIN, priors=None, nu_fixed=None):
-    """Gate stored chains before any spectral-radius discard (REGISTRATION.md, Fitting)."""
+def fit(arm, data, seed_ints, *, adapt=ADAPT, kept=KEPT, thin=THIN, priors=None, nu_fixed=None,
+        reruns=True):
+    """Gate stored chains before any spectral-radius discard (REGISTRATION.md, Fitting).
+
+    Set reruns=False when doubling a fit that already needed its rerun.
+    """
     first = {}
     for length in (kept, 4 * kept):
         start_rng, *chains = _streams(seed_ints)
@@ -27,7 +31,7 @@ def fit(arm, data, seed_ints, *, adapt=ADAPT, kept=KEPT, thin=THIN, priors=None,
         )
         diag = diagnostics.diagnostics(result.draws, params.names(arm, nu_fixed=nu_fixed))
         passed = diagnostics.convergence_gate(diag, result.accept)
-        if passed or first:
+        if passed or first or not reruns:
             break
         first = {"first_diagnostics": diag, "first_accept": result.accept.tolist()}
         del result

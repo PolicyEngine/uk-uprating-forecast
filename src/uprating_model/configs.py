@@ -29,10 +29,18 @@ _REFITS = {
     **{s: _BASES for s in _STARTS},
     **{s: _PRIMARY if s in _B1_PRIORS else (*_BASES, "S5") for s in _PRIORS},
     14: _PRIMARY,
+    16: ("A0M", "S5"),
     23: _PRIMARY,
+    24: ("A0M",),
 }
-# Await publication-date inputs, quarterly forecasts and a one-reading generator and covariance.
-DEFERRED = {16: ("A0M", "S5"), 17: ("A1prime",), 24: ("A0M",)}
+_S3_VARIANTS = {18: "wedge_2011", 19: "eight_month", 20: "september"}
+NOT_TESTED = {
+    "17": (
+        "The June 2010 Budget documents give Q2 and Q4 CPI and annual earnings only, and "
+        "the OBR's site refused our requests for its workbooks, so Q3 CPI and Q2 earnings "
+        "could not be compiled for all 13 origins."
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -49,6 +57,11 @@ class Fit:
     nu_fixed: float | None = None
     k: int = 0
     s: int | None = None
+
+    @property
+    def forward(self):
+        """Distinguish the autumn origin in either vintage (REGISTRATION.md, Forward distributions)."""
+        return self.origins == (2026,)
 
     def seed(self, origin):
         """Use the arm name even for a shared model (REGISTRATION.md, Software and seeds)."""
@@ -74,6 +87,7 @@ def fits():
         Fit("a1", "A1", "B1", vintage="latest", start=1989),
         *(_backtest(f"k0-s{s:02}", arm, s=s) for s, arms in _REFITS.items() for arm in arms),
         Fit("fwd", "A0", "A0", origins=(2026,)),
+        *(Fit("k0-s14", arm, arm, origins=(2026,), vintage="latest", s=14) for arm in _BASES),
     )
 
 
@@ -83,15 +97,19 @@ def data(fit, origin):
         return inputs.b1_data_latest(origin=origin)
     if fit.arm == "A1prime":
         return inputs.a1prime_data(origin, fit.vintage)
-    if fit.cfg == "fwd":
+    if fit.forward:
         return inputs.arm_data(origin, fit.vintage, forward=True)
-    result = inputs.arm_data(origin, fit.vintage, start=fit.start, with_survey=fit.arm == "S5")
+    if fit.s == 16:
+        from . import efo_readings
+
+        return efo_readings.arm_data(origin, fit.vintage, with_survey=fit.arm == "S5")
     if fit.s == 24:
-        # The data transformation alone is defined. This arm is absent from fits().
+        result = inputs.arm_data(origin, fit.vintage)
         result = dict(result, z=result["z"].copy(), z_o=result["z_o"].copy())
         result["z"][:, 1] = np.nan
         result["z_o"][1] = np.nan
-    return result
+        return result
+    return inputs.arm_data(origin, fit.vintage, start=fit.start, with_survey=fit.arm == "S5")
 
 
 @dataclass(frozen=True)
@@ -107,14 +125,14 @@ class Combo:
     base_cfg: str = "k0"
     b_mu: float = 0.5
     independent: bool = False
-    variant: int | None = None
+    variant: str | None = None
 
 
 def combinations():
     """List both treatments and the shifts that reuse k0 (REGISTRATION.md, Sensitivities)."""
     rows = []
     for fit in fits():
-        if fit.arm not in _BASES or fit.cfg == "fwd":
+        if fit.arm not in _BASES or fit.forward:
             continue
         arm = "A2" if fit.arm == "A0" else "A2M"
         for treatment in ("measured", "suspended"):
@@ -124,16 +142,19 @@ def combinations():
                 replace(row, arm=f"{arm}_beta1", kind="one"),
                 replace(row, arm=f"{arm}_betamean", kind="mean"),
             ))
+            signals = []
             if fit.arm == "A0M":
-                rows.extend(replace(row, arm=name, source=name) for name in ("S2", "S3", "S4"))
+                signals = [replace(row, arm=name, source=name) for name in ("S2", "S3", "S4")]
+                rows.extend(signals)
             if fit.cfg == "k0":
-                rows.extend((
-                    replace(row, cfg="k0-s10", b_mu=0.0),
-                    replace(row, cfg="k0-s11", b_mu=1.0),
-                    replace(row, cfg="k0-s12", kind="truncated"),
-                    replace(row, cfg="k0-s13", independent=True),
-                ))
+                for job in (row, *signals):
+                    rows.extend((
+                        replace(job, cfg="k0-s10", b_mu=0.0),
+                        replace(job, cfg="k0-s11", b_mu=1.0),
+                        replace(job, cfg="k0-s12", kind="truncated"),
+                        replace(job, cfg="k0-s13", independent=True),
+                    ))
                 if fit.arm == "A0M":
-                    rows.extend(replace(row, cfg=f"k0-s{s}", arm="S3", source="S3", variant=s)
-                                for s in (18, 19, 20))
+                    rows.extend(replace(row, cfg=f"k0-s{s}", arm="S3", source="S3", variant=name)
+                                for s, name in _S3_VARIANTS.items())
     return tuple(rows)

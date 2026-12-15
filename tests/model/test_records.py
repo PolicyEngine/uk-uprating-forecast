@@ -46,6 +46,14 @@ def test_array_hash_covers_npy_bytes(tmp_path):
     assert records.write_array(path, stored.copy()) == checksum
 
 
+def test_array_hash_without_file():
+    """Changing the draw block size must leave the w digest intact (Forecast draws)."""
+    array = np.arange(70, dtype=">f8").reshape(10, 7).T
+    expected = hashlib.sha256(array.astype("<f8").tobytes()).hexdigest()
+    for n in (1, 3, 7):
+        assert records.array_sha256(array[i:i+n] for i in range(0, len(array), n)) == expected
+
+
 @pytest.mark.parametrize("name,write,value", [
     ("fit.json", records.write, {"passed": False}),
     ("fit.npy", records.write_array, np.zeros((2, 4))),

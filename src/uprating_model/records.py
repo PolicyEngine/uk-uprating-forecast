@@ -23,7 +23,12 @@ def seal(record):
 
 def load(path):
     """Verify a checkpoint before returning it with its seal (REGISTRATION.md, On failure)."""
-    record = json.loads(Path(path).read_text(encoding="utf-8"))
+    return verified(Path(path).read_bytes(), path)
+
+
+def verified(raw, path):
+    """Verify the same bytes used for the manifest (REGISTRATION.md, Outputs)."""
+    record = json.loads(raw)
     if not isinstance(record, dict) or record != seal(record):
         raise ValueError(f"checksum mismatch in {path}")
     return record
@@ -33,6 +38,14 @@ def sha256(path):
     """Hash the complete file, including any array header (REGISTRATION.md, Outputs)."""
     with Path(path).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def array_sha256(chunks):
+    """Hash consecutive draw blocks as C-order float64, without a file header (Forecast draws)."""
+    digest = hashlib.sha256()
+    for block in chunks:
+        digest.update(np.ascontiguousarray(block, dtype="<f8"))
+    return digest.hexdigest()
 
 
 @contextmanager

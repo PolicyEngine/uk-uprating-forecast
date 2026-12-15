@@ -29,6 +29,22 @@ def test_unchanged_default_fit():
     assert json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True)
 
 
+def test_single_attempt_after_rerun(monkeypatch):
+    """Keep a failed doubled rerun at its given length (REGISTRATION.md, Monte Carlo check)."""
+    attempts = []
+
+    def miss(diag, accept):
+        attempts.append(diag)
+        return False
+
+    monkeypatch.setattr(diagnostics, "convergence_gate", miss)
+    result = arms.fit("A0", _data(), [95, 2], adapt=50, kept=100, thin=2, reruns=False)
+    assert attempts == [result["diagnostics"]]
+    assert not result["passed"] and not result["rerun"]
+    assert "first_diagnostics" not in result and "first_accept" not in result
+    assert result["kept"] == 100 and result["draws"].shape == (4, 50, 10)
+
+
 def test_sensitivity_starts_posterior_and_names(monkeypatch):
     """Fit the same prior that generated each start (REGISTRATION.md, Sensitivities)."""
     seed, data = [95, 2010, 0, 0, 23], _data()

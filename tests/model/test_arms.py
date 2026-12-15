@@ -9,7 +9,7 @@ import pytest
 
 from scripts import fit_forward
 from uprating_model import (
-    arms, diagnostics, env, frozen, inputs, params, posterior, power, sampler, sbc, seeds,
+    arms, diagnostics, env, frozen, inputs, params, posterior, sampler, sbc, seeds,
 )
 
 
@@ -156,6 +156,8 @@ def test_forward_record_and_refusal(tmp_path, monkeypatch, passed):
 
 def test_forward_pool_with_no_stable_draw(tmp_path, monkeypatch):
     """A converged fit with every draw at radius 0.98 or more is unusable (power_choices.md item 1)."""
+    from uprating_model import power
+
     unstable = np.zeros((4, 3, 17))
     unstable[..., :4] = [0.99, 0, 0, 0.5]
     fit = {"draws": unstable, "accept": [0.2] * 4, "passed": True, "rerun": False,
