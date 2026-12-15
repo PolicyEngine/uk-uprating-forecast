@@ -15,17 +15,17 @@ def _streams(seed):
     return [np.random.default_rng(child) for child in root.spawn(5)]
 
 
-def fit(arm, data, seed_ints, *, adapt=ADAPT, kept=KEPT, thin=THIN):
+def fit(arm, data, seed_ints, *, adapt=ADAPT, kept=KEPT, thin=THIN, priors=None, nu_fixed=None):
     """Gate stored chains before any spectral-radius discard (REGISTRATION.md, Fitting)."""
     first = {}
     for length in (kept, 4 * kept):
         start_rng, *chains = _streams(seed_ints)
-        starts = params.prior_draw(arm, start_rng, 4)
+        starts = params.prior_draw(arm, start_rng, 4, priors=priors, nu_fixed=nu_fixed)
         result = sampler.run(
-            lambda rows: posterior.logpost(arm, rows, data),
+            lambda rows: posterior.logpost(arm, rows, data, priors=priors, nu_fixed=nu_fixed),
             starts, chains, adapt=adapt, kept=length, thin=thin,
         )
-        diag = diagnostics.diagnostics(result.draws, params.names(arm))
+        diag = diagnostics.diagnostics(result.draws, params.names(arm, nu_fixed=nu_fixed))
         passed = diagnostics.convergence_gate(diag, result.accept)
         if passed or first:
             break
@@ -43,8 +43,9 @@ def fit(arm, data, seed_ints, *, adapt=ADAPT, kept=KEPT, thin=THIN):
     }
 
 
-def fit_registered(arm, data, origin, k=0):
+def fit_registered(arm, data, origin, k=0, s=None, priors=None, nu_fixed=None):
     """Select the registered arm and seed set (REGISTRATION.md, Software and seeds)."""
-    seed = seeds.arm_fit(origin, arm, k)
+    seed = seeds.arm_fit(origin, arm, k) if s is None else seeds.arm_fit(origin, arm, k, s)
     model = "B1" if arm in ("A1", "A1prime", "A1′") else arm
-    return fit(model, data, seed, adapt=ADAPT, kept=KEPT, thin=THIN)
+    return fit(model, data, seed, adapt=ADAPT, kept=KEPT, thin=THIN,
+               priors=priors, nu_fixed=nu_fixed)
