@@ -854,6 +854,23 @@ def test_missing_input_stops_before_any_fit(job, monkeypatch, missing):
         runner.main(job.args)
 
 
+def test_system_update_keeps_the_run(job, monkeypatch):
+    """Resume and double a run under another system version or commit (Software and seeds)."""
+    def system(version):
+        return lambda: {**job.provenance, "platform": version,
+                        "code": {**job.provenance["code"], "commit": version}}
+
+    monkeypatch.setattr(runner, "_provenance", system("old"))
+    runner.main([*job.args, "--stage", "core"])
+    monkeypatch.setattr(runner, "_provenance", system("new"))
+    runner.main(job.args)
+    runner.main(["--out", str(job.out), "--workers", "2", "--doubled"])
+    assert _verify(job.out)["complete"]
+    for name, version in (("fits/k0/A0/2010", "old"), ("fits/k0-s23/A0/2010", "new"),
+                          ("fits/k0d/A0/2010", "new")):
+        assert records.load(job.out / f"{name}.json")["provenance"]["platform"] == version
+
+
 def test_code_files(job):
     """Record each source file once, so a scoring fix need not repeat the fits (Outputs)."""
     runner.main(job.args)
