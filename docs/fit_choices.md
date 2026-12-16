@@ -5,7 +5,9 @@ or score on this paper's series. Two sets of earlier fits used real data: the A0
 simulation needed (`data/POWER_HASHES.md`), and the sampler check's refits of B1, which reproduce posteriors
 already published (`data/validation.json`).* Each item names the registration's words it reads and the reading we
 take. A later change goes in `data/DEVIATIONS.md` with its date. `s` numbers are those of
-`docs/model_choices.md`.
+`docs/model_choices.md`. Items 6 (the months behind earlier years' readings in C), 7 (a fit with no retained
+draw), 8 (the pilot, threshold and Gibbs lengths), 11, 14 and 17 (what doubles) include choices of ours beyond
+the registration's words.
 
 1. **Which arms take seed sets 1–4.** "Sets k = 1–4 vary both the sampler seeds and the path seeds", and the
    Monte Carlo check runs on the primary statistic and on every log-score contrast: A0, A0M, A1′ and S5's
@@ -20,18 +22,25 @@ take. A later change goes in `data/DEVIATIONS.md` with its date. `s` numbers are
 5. **μ_B and its variance.** "The mean over its draws": μ_B(o, h) is the mean over the 5,000 stored paths, and
    var_d μ_d the variance over the 2,500 draws of each draw's own predictive mean.
 6. **C's draws.** "The mean over the current origin's base-arm draws": the 2,500 draws whose paths are scored.
-   The Laplace form in `docs/power_choices.md` (A2) belongs to the power simulation alone.
+   The Laplace form in `docs/power_choices.md` (A2) belongs to the power simulation alone. For each earlier
+   year, C conditions A0M's scale w(t) on that year's readings as the current origin's data set holds them: in
+   the months the current origin's z(o) rule sets, for every year (at 2021, December CPI and September–November
+   pay), not the months each earlier origin's own fit used.
 7. **An origin whose fit fails the gate twice**, or keeps no draw below the spectral-radius cut, gives no
    forecast, so its cells leave β's likelihood at later origins in that configuration as well as every
-   contrast.
+   contrast. A forward fit that misses the gate leaves no forward distribution and no β mapping for its base,
+   and the encompassing estimates for that base are reported as unavailable.
 8. **The truncated β (s = 12).** Redraws come from a fifth stream spawned from the forecast-path seed. The
    four registered streams do not change when more are spawned. Where less than 10⁻⁴ of a variable's posterior
    lies in the unit cube, estimated from a sixth stream, rejection could stall, so a Gibbs sampler draws from
-   the same truncated Gaussian, and the record says so. We report the accepted draws' mean and SD.
+   the same truncated Gaussian, and the record says so. We report the accepted draws' mean and SD. The mass
+   in the cube comes from 200,000 pilot draws. The Gibbs sampler runs 1,000 sweeps of as many parallel chains
+   as there are draws, each started at the posterior mean clipped to the cube, and keeps each chain's last
+   vector; the record names the method used for each variable.
 9. **Uncovered signal cells.** Where a signal does not cover a variable, δ = 0 there, which leaves A0M's
    marginal exactly. β learns a variable only from that signal's covered earlier cells of it.
-10. **β at the forward origin** learns on the base arm's 52 cells with C averaged over every retained forward
-    draw, over calendar years 2010–2026.
+10. **β at the forward origin** learns on up to 52 cells, the base arm's cells at the origins whose fits passed,
+    with C averaged over every retained forward draw, over calendar years 2010–2026.
 11. **Information at EFO publication (s = 16)** changes the readings z(o), the term the z(o) rule defines, and
     leaves the signals as the family commit fixed them. The wider reading would also move S2's edition at the
     2020 and 2021 origins and S3's curve month at the origins whose information date fell before March; we did
@@ -66,8 +75,19 @@ take. A later change goes in `data/DEVIATIONS.md` with its date. `s` numbers are
     so anyone can check that nothing else changed.
 19. **The checkout's path.** "Records the path in `provenance.json`": we check the full path at every start and
     record it relative to the pinned checkout, with that checkout's commit, because these files are public.
-20. **One read of every input.** The runner loads all input files once before the first fit, between two checks of
-    their hashes, and every later step uses those copies. It compares the code, the inputs and the package versions with
-    the run's record again before each step and before it publishes. A change of operating system version does
-    not stop a resumed run. It could alter the last digits of later results, so each record names the system
-    it ran under.
+20. **Reading the inputs.** The runner loads every input file before the first fit, between two checks of all their
+    hashes against the run's record, and every later step uses those copies. B1's file inventory comes from a second
+    read of the same files by the frozen loader, so an edit made and undone between the two reads would escape both
+    checks; nobody edits the run's checkout while it runs. Before any fit the runner also checks each signal's
+    covered cells against `data/signal_family.csv` and `data/SIGNAL_FAMILY.md`, and the imported A0M forward fit's
+    record and draws against SHA-256 values fixed in the code. It compares the code, the inputs and the package
+    versions with the run's record again before each step and before it publishes. A change of operating system
+    version does not stop a resumed run. It could alter the last digits of later results, so each record names the
+    system it ran under; the imported forward fit's record predates that field and names none.
+21. **Each record's inputs.** A record lists the SHA-256 of the files its own fit read. Some results also rest on
+    files an earlier origin read: β at every origin learns from earlier origins' forecasts, and at 2022 under
+    s = 16 from 2020's changed one. Those files sit in the earlier records' inventories, and the run's input digest
+    covers every file.
+22. **The output folders.** The runner and the scorer each refuse a new folder that holds anything but their own
+    writers' temporaries, delete only those, and stop on any file their index does not list. Each file's hash in
+    the index comes from the bytes the program wrote.

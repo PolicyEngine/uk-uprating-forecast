@@ -4,7 +4,9 @@
 fits used real data: the A0M forward fit the power simulation needed (`data/POWER_HASHES.md`), and the sampler
 check's refits of B1, which reproduce posteriors already published (`data/validation.json`).* Each item names the
 registration's words it reads and the reading we take. A later change goes in `data/DEVIATIONS.md` with its
-date. `s` numbers are those of `docs/model_choices.md`.
+date. `s` numbers are those of `docs/model_choices.md`. Items 7 (the family's size when a signal loses every
+cell), 11 (the bootstrap's weights), 12 (checking on the cells every set shares) and 17 (when a statistic is
+undefined) are choices of ours, not readings of the registration's words.
 
 1. **Energy score pairs.** N = 2n paths in n antithetic pairs. The second term averages ‖X_i − X_j‖ over the
    2n(n − 1) pairs i < j that are not mirrors, exactly, for every arm, variable set and treatment.
@@ -27,7 +29,8 @@ date. `s` numbers are those of `docs/model_choices.md`.
    separately. The suspended treatment's signal statistics are descriptive. The family stays five: a signal
    that lost every cell to the convergence gate is unavailable and keeps its place with p = 1. On test A,
    without 2021–23 and in each leave-one-out set, Holm runs again over the five before we say whether a
-   signal's verdict holds.
+   signal's verdict holds. Holm adjusts the energy score only: the log score's signal statistics are
+   unadjusted and labelled secondary.
 8. **Dropping a target year or an origin** removes its cells from the statistic. β is not relearned.
 9. **How far 2021–23 drives a result:** Σ Δ_T/n over those years beside Δ̄, and the same share of each arm's
    mean score, for the energy and the log score.
@@ -43,7 +46,8 @@ date. `s` numbers are those of `docs/model_choices.md`.
 12. **The Monte Carlo check.** The standard deviation of the statistic over the five seed sets (divisor 4)
     against a tenth of the base set's Daniell standard error, before κ. Every log-score contrast that the five
     sets support is checked: the twelve named ones under both treatments, the suspended primary without target
-    year 2021, and A2M − A0M and A2 − A0 with β at its posterior mean. If any registered check fails, every
+    year 2021, and A2M − A0M and A2 − A0 with β at its posterior mean. The check compares the sets on the cells
+    all five share, which its row lists; each set's own outcome uses that set's own cells. If any registered check fails, every
     arm and seed set doubles once. Statistics whose own check failed are then reported from the doubled draws,
     the others from the original draws, and both are published. The doubled draws' hashes are committed before
     they are scored. The check then repeats once on them, against the doubled base set's own standard error.
@@ -64,17 +68,30 @@ date. `s` numbers are those of `docs/model_choices.md`.
     end that is not zero shows its sign. `src/uprating_model/contrasts.py` holds the exact text.
 16. **Two implementations.** A second scorer, written from the registration by someone who had not seen the
     first, recomputes the energy and log scores of every base-set arm, every contrast's statistic, interval
-    and p-values, Holm's procedure and the encompassing estimates from the same stored draws. We report no
-    score until the two agree to 1e-9 and on every outcome. Its first commit holds it as its author
-    delivered it. Both then ran on invented data, and we changed four things in the second: where it finds κ
-    and Holm's results; that the suspended primary without target 2021 is compared as a contrast of its own;
-    that a base fit which missed the gate twice has no doubled fit; and that the critical value and its
-    one-sided level are not compared where a statistic has no interval. No formula changed in either.
+    and p-values, Holm's procedure and the encompassing estimates from the same stored draws. It compares them
+    with the score records, `scores.json` and `contrasts.json`, checks every file the score folder's manifest
+    lists, and names that manifest in its own record. Every origin, cell, arm, contrast and subset must match
+    in both directions. We report no score until the two agree to 1e-9 and on every outcome, for the base set
+    and, if the draws double, for the doubled base set. Other quantities (CRPS, coverage, the truncated β's
+    draws, the Monte Carlo check's statistics and the forward summaries) are checked by tests, not by a second
+    implementation. Its first commit holds the second scorer as its author delivered it. Both then ran on
+    invented data, and we changed the second where it finds κ and Holm's results; that the suspended primary
+    without target 2021 is compared as a contrast of its own; that a base fit which missed the gate twice has
+    no doubled fit; and that the critical value and its one-sided level are not compared where a statistic
+    has no interval. After a review we also changed what it compares (`scores.json`, the key sets in both
+    directions, a forward fit that missed the gate), which package it runs and what it prints; whoever made
+    that last change read a test that runs both scorers, though not the first scorer's code. No formula
+    changed in either.
 17. **Undefined statistics.** A set needs at least three target years and a standard error above 10⁻¹² of its
     Δ_T's root mean square. Otherwise we report no interval, p-value or outcome, and Holm's procedure takes p
     = 1.
 18. **Uncovered signal cells.** Cell statistics use each signal's own cells, and a horizon without any is
     unavailable. The path and rule statistics need whole paths, so for S2–S4 they run on the combined path
-    with A0M's draws in the uncovered places.
+    with A0M's draws in the uncovered places. `scores.json` lists a signal's cell scores on its own cells only.
 19. **Which draws a number comes from.** Every reported statistic names its draws (original or doubled), seed
-    set and cells. The encompassing estimates always come from the original base set.
+    set and cells. The encompassing estimates always come from the original base set. A forward row names two
+    sets: `draws_cfg`, whose draws it summarises, and `verdict_cfg`, whose contrast gives its verdict.
+20. **Labels.** Every contrast row names its score's role. The energy score is primary and the log score
+    secondary, so the primary contrast's log row reads "primary contrast, secondary score".
+21. **A run whose inputs changed.** If the inputs, the draws' manifest or the calibration change while it scores,
+    the scorer marks its output folder rejected and will not resume it.
