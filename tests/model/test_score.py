@@ -238,7 +238,7 @@ def stored(tmp_path_factory):
             job = synthetic_run.install(patch, root, origins=ORIGINS, sets=5, draws=4, kept=4)
             patch.setattr(arms, "fit", _invented_chains)
             patch.setattr(combos, "truncated", _accepted)
-            patch.setattr(records, "os", SimpleNamespace(fsync=lambda fd: None))
+            patch.setattr(records.os, "fsync", lambda fd: None)
             _small_schedule(job, extra, extra_shifts)
             # The fixture never edits the checkout. Capture the file inventory only once.
             files = fit_arms._code_files()

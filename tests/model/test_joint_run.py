@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from tests.model import synthetic_run
-from uprating_model import configs, forecasts, generator, inputs, params, records
+from uprating_model import configs, forecasts, generator, inputs, one_reading, params, records
 
 CELLS = [(o, h) for o in range(2010, 2023) for h in range(1, 5)]
 
@@ -26,7 +26,12 @@ def _selected(out, fit, name, origin, n=None):
 
 
 def _covariance(p, base, data, last, cells, var_mu, k):
-    """Average, over draws, each pair of cells' sum over the years they share."""
+    """Average, over draws, each pair of cells' sum over the years they share.
+
+    Without the earnings reading an origin has seen only its CPI surprise. The part of the
+    earnings surprise that CPI does not explain is still unknown there.
+    """
+    cpi_only = base == "A0M" and np.isnan(data["z"][:, 1]).all()
     C = np.diag(np.asarray(var_mu, dtype=float))
     for d in range(len(p["nu"])):
         nu, m = p["nu"][d], p["m"][d]
@@ -38,13 +43,20 @@ def _covariance(p, base, data, last, cells, var_mu, k):
             else:
                 i = t - data["start"]
                 v = data["z"][i - 1] - m - p["Psi"][d] * (data["s"][i - 1] - m)
-                scale[t] = (nu + v @ np.linalg.inv(p["Sigma_v"][d]) @ v) / nu
+                if cpi_only:
+                    scale[t] = (nu + v[0] ** 2 / p["Sigma_v"][d][0, 0]) / (nu - 1)
+                else:
+                    scale[t] = (nu + v @ np.linalg.inv(p["Sigma_v"][d]) @ v) / nu
         reading = 0 if base == "A0" else np.diag(p["G"][d]) @ p["Sigma_v"][d] @ np.diag(p["G"][d])
+        unseen = np.zeros((2, 2))
+        if cpi_only:
+            S = p["Sigma_v"][d]
+            unseen[1, 1] = p["G"][d][1] ** 2 * (S[1, 1] - S[0, 1] ** 2 / S[0, 0])
         for i, (oi, hi) in enumerate(cells):
             for j, (oj, hj) in enumerate(cells):
                 for t in range(max(oi, oj), min(oi + hi, oj + hj) + 1):
                     # Each origin has seen its own year's readings.
-                    V = p["Sigma"][d] + (reading if t > max(oi, oj) else 0)
+                    V = p["Sigma"][d] + (reading if t > max(oi, oj) else unseen)
                     C[i, j] += scale[t] * (power[oi + hi - t] @ V @ power[oj + hj - t].T)[k, k] / len(p["nu"])
     return C
 
@@ -194,7 +206,8 @@ def test_scales_and_doubling(stored):
         fit = fits[row["cfg"].removesuffix("d"), row["arm"]]
         uniforms = np.load(stored.out / (row["uniforms"] + ".npy"))
         p, _ = _selected(stored.out, fit, row["cfg"], row["origin"], row["pick"])
-        w = generator.forecast_weights(fit.model, p, configs.data(fit, row["origin"]), uniforms)
+        route = one_reading if fit.s == 24 else generator
+        w = route.forecast_weights(fit.model, p, configs.data(fit, row["origin"]), uniforms)
         assert row["w_sha256"] == hashlib.sha256(w.tobytes()).hexdigest()
         if row["cfg"].endswith("d"):
             first = np.load(stored.out / (row["uniforms"].replace("d/", "/") + ".npy"))

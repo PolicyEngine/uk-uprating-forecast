@@ -23,7 +23,6 @@ import subprocess
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import replace
-from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -77,29 +76,27 @@ def _provenance():
     return provenance
 
 
+def _public(record):
+    """Refuse a local path or host name before it reaches a record (REGISTRATION.md, Outputs)."""
+    text = json.dumps(record)
+    if '"/' in text or any(name in text for name in (str(Path.home()), platform.node()) if name):
+        raise ValueError("a record names a local path or host")
+
+
 def _fit_inputs(fit, origin, data):
     """Keep file digests only, excluding observations (REGISTRATION.md, Outputs)."""
     if fit.model == "B1" and "sources" not in data:
         # The B1 likelihood dictionary drops the file inventory. Request just
         # its two input blocks, without the scoring targets of input_record.
         data = inputs._b1_data(origin, fit.vintage, prime=fit.arm == "A1prime", record=True)
-    return data["sources"]["input_sha256"]
+    files = data["sources"]["input_sha256"]
+    return {**files, "forward-A0M.npy": FORWARD_SHA256} if fit == IMPORTED else files
 
 
 def _settings(fit):
     """Record what distinguishes a refit (REGISTRATION.md, Sensitivities)."""
     return {"model": fit.model, "vintage": fit.vintage, "start": fit.start, "priors": fit.priors,
             "nu_fixed": fit.nu_fixed}
-
-
-def _data(store, fit, origin):
-    """Rebuild a fit's inputs, refusing files that changed since the fit (REGISTRATION.md, Outputs)."""
-    data = configs.data(fit, origin)
-    name = _name("fits", fit, origin)
-    # The imported fit's record also names its draws file.
-    if not _fit_inputs(fit, origin, data).items() <= store.rows[name]["input_sha256"].items():
-        raise ValueError(f"input files changed since {name}")
-    return data
 
 
 def _recheck(store):
@@ -114,19 +111,47 @@ def _code_files():
             for folder in ("src", "scripts") for path in sorted((ROOT / folder).rglob("*.py"))}
 
 
-def _preflight(fits, shifts, combos, forecasts):
-    """Load every module and input before the first fit (REGISTRATION.md, On failure)."""
-    for fit in fits:
-        _route(fit)
-        for origin in fit.origins:
-            _fit_inputs(fit, origin, configs.data(fit, origin))
-    vintages = {(fit.cfg, fit.arm): fit.vintage for fit in fits}
-    for source, variant in {(job.source, job.variant) for job in shifts} - {("OBR", None)}:
-        forecasts.signal_matrix(source, variant=variant)
-    for vintage, treatment in {(vintages[job.base_cfg, job.base], job.treatment) for job in shifts}:
-        combos.y_matrix(vintage, treatment)
-    forecasts.obr_matrix()
-    forecasts.obr_forward()
+class _Inputs:
+    """Every input of a run, read once before the first fit (REGISTRATION.md, On failure).
+
+    main checks the files against the claim before and after this, and every later phase
+    uses these copies alone. A file edited during the run therefore cannot reach a record
+    that names the claimed file.
+    """
+
+    def __init__(self, store, fits, shifts, combos, forecasts):
+        self.data, self.files, self.code_files = {}, {}, _code_files()
+        vintages = {}
+        for fit in fits:
+            vintages[fit.cfg, fit.arm] = fit.vintage
+            if fit.s == 24:
+                for name in ("paths", "forecast_weights", "gaussian_components", "error_covariance"):
+                    getattr(_route(fit), name)
+            for origin in fit.origins:
+                name = _name("fits", fit, origin)
+                data = configs.data(fit, origin)
+                self.files[name] = _fit_inputs(fit, origin, data)
+                if name in store.rows and store.rows[name]["input_sha256"] != self.files[name]:
+                    raise ValueError(f"input files changed since {name}")
+                self.data[name] = {key: _frozen(value) for key, value in data.items()
+                                   if key != "sources"}
+        self.matrices = {
+            (source, variant): _frozen(forecasts.signal_matrix(source, variant=variant))
+            for source, variant in {(job.source, job.variant) for job in shifts} - {("OBR", None)}}
+        self.matrices["OBR", None] = _frozen(forecasts.obr_matrix())
+        self.forward = _frozen(forecasts.obr_forward())
+        targets = {(vintages[job.base_cfg, job.base], job.treatment) for job in shifts}
+        # The forward weights learn from k0's forecasts on the measured outturns.
+        targets.update((vintages["k0", fit.arm], "measured") for fit in fits if fit.cfg == "fwd")
+        self.outturns = {key: _frozen(combos.y_matrix(*key)) for key in targets}
+
+
+def _frozen(value):
+    """Keep a phase from editing what the next one reads (REGISTRATION.md, On failure)."""
+    if isinstance(value, np.ndarray):
+        value = value.copy()
+        value.setflags(write=False)
+    return value
 
 
 def _forecast_inputs(store, source):
@@ -171,6 +196,7 @@ def _forward_fit(directory):
     row.update(original_provenance=row.pop("provenance"), original_run=row.pop("run"),
                cfg="fwd", arm="A0M", origin=2026, **_settings(IMPORTED))
     _explain_undefined(row)
+    _public(row)
     return row, draws
 
 
@@ -202,7 +228,7 @@ class _Store:
         self.hashes = {}
         for path in list(self.out.rglob("*")):
             if path.is_symlink():
-                raise ValueError(f"symlink or path outside --out: {path}")
+                raise ValueError(f"symlink or path outside --out: {path.relative_to(self.out)}")
             if path.suffix == ".tmp":
                 # Left by a write that was killed. The claim's lock excludes a live writer.
                 path.unlink()
@@ -211,11 +237,11 @@ class _Store:
                 continue
             filename = path.relative_to(self.out).as_posix()
             raw = path.read_bytes()
-            row = records.verified(raw, path)
+            row = records.verified(raw, filename)
             self.hashes[filename] = hashlib.sha256(raw).hexdigest()
             if row.get("run") != self.run or runs.identity(row.get("provenance")) != runs.identity(
                     self.provenance):
-                raise ValueError(f"wrong run or provenance in {path}")
+                raise ValueError(f"wrong run or provenance in {filename}")
             if filename == "arms.json":
                 self.summary = row
                 continue
@@ -223,7 +249,7 @@ class _Store:
             for field, sibling in _array_files(name).items():
                 array = self.path(sibling)
                 if not array.is_file() or records.sha256(array) != row.get(field + "_sha256"):
-                    raise ValueError(f"array checksum mismatch in {array}")
+                    raise ValueError(f"array checksum mismatch in {sibling}")
                 self.hashes[sibling] = row[field + "_sha256"]
             if name == "fits/fwd/A0M/2026" and row["draws_sha256"] != FORWARD_SHA256:
                 raise ValueError("wrong local A0M forward SHA-256")
@@ -236,7 +262,7 @@ class _Store:
         """Confine all checkpoint reads and writes (REGISTRATION.md, Outputs)."""
         path = self.out / filename
         if not path.resolve().is_relative_to(self.out) or path.is_symlink():
-            raise ValueError(f"{path} resolves outside --out")
+            raise ValueError(f"{filename} resolves outside --out")
         return path
 
     def get(self, name, **key):
@@ -261,8 +287,12 @@ class _Store:
             **row, **hashes, "run": self.run, "provenance": self.provenance})
 
     def array(self, name, field):
-        """Read a verified array without unpickling (REGISTRATION.md, Outputs)."""
-        return np.load(self.path(_array_files(name)[field]), allow_pickle=False)
+        """Verify the bytes actually used, without unpickling (REGISTRATION.md, Outputs)."""
+        filename = _array_files(name)[field]
+        raw = self.path(filename).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != self.hashes[filename]:
+            raise ValueError(f"array checksum mismatch in {filename}")
+        return np.load(io.BytesIO(raw), allow_pickle=False)
 
     def manifest(self):
         """Reuse all verified file digests, including on resume (REGISTRATION.md, Outputs)."""
@@ -288,12 +318,15 @@ class _Store:
                 self.manifest()
         return True
 
-    def finish(self, stages):
-        """Publish the index only after checking its inventory (REGISTRATION.md, Outputs)."""
+    def finish(self, stages, code_files):
+        """Publish the index only after checking its inventory and files (REGISTRATION.md, Outputs)."""
         stages = sorted(set(self.summary.get("stages", ())) | set(stages))
         complete = {"core", "sensitivities"}.issubset(stages)
         if complete:
             _check_inventory(self, *_plan("all")[:2])
+        for filename, digest in self.hashes.items():
+            if filename != "arms.json" and records.sha256(self.path(filename)) != digest:
+                raise ValueError(f"checksum mismatch in {filename}")
         failed = [name for name, row in sorted(self.rows.items())
                   if name.startswith("fits/") and not row["passed"]]
         counts = Counter(name.split("/")[0] for name in self.rows)
@@ -303,7 +336,7 @@ class _Store:
                 "run": self.run, "provenance": self.provenance, "stages": stages,
                 "complete": complete, "not_tested": configs.NOT_TESTED,
                 "counts": dict(counts), "failed_fits": failed, "records": index,
-                "code_files": _code_files()})
+                "code_files": code_files})
             self.hashes.pop("arms.json", None)
         print(f"{len(index)} records, {len(failed)} failed fits, manifest {self.manifest()}")
 
@@ -431,8 +464,8 @@ def _explain_undefined(row):
         row["undefined_diagnostics"] = dict.fromkeys(undefined, "non-finite chain diagnostic")
 
 
-def _fits(store, fits, workers):
-    """Bound outstanding chain arrays and write in the parent (REGISTRATION.md, Fitting)."""
+def _fits(store, fits, workers, given):
+    """Submit one fit per free worker and write in the parent (REGISTRATION.md, Fitting)."""
     provenance = store.provenance
     with ProcessPoolExecutor(
         max_workers=workers, mp_context=multiprocessing.get_context("spawn"),
@@ -452,18 +485,18 @@ def _fits(store, fits, workers):
 
         try:
             for name, key, fit, kept, reruns in _fit_jobs(store, fits):
-                data = configs.data(fit, key["origin"])
-                key["input_sha256"] = _fit_inputs(fit, key["origin"], data)
-                future = executor.submit(arms.fit, fit.model, data, key["seed"], adapt=arms.ADAPT,
-                                         kept=kept, thin=arms.THIN, priors=fit.priors,
-                                         nu_fixed=fit.nu_fixed, reruns=reruns)
+                key["input_sha256"] = given.files[name]
+                future = executor.submit(
+                    arms.fit, fit.model, given.data[name], key["seed"], adapt=arms.ADAPT, kept=kept,
+                    thin=arms.THIN, priors=fit.priors, nu_fixed=fit.nu_fixed, reruns=reruns)
                 pending[future] = name, key, fit
-                if len(pending) == 2 * workers:
+                # A fit still waiting when one fails would start anyway, so none may wait.
+                if len(pending) == workers:
                     collect()
             while pending:
                 collect()
         except BaseException:
-            # A full disk, say, should not wait for fits that nothing will store.
+            # A full disk, say, should stop new fits. Those already running finish unsaved.
             executor.shutdown(cancel_futures=True)
             raise
 
@@ -503,14 +536,13 @@ def _weights(fit, p, data, uniforms, chunk=128):
         yield w
 
 
-def _paths(store, fits, n, forecasts):
+def _paths(store, fits, n, given):
     """Share one draw of all four streams per origin and set (REGISTRATION.md, Forecast draws)."""
     groups = defaultdict(list)
     for fit in fits:
         if not fit.forward:
             for origin in fit.origins:
                 groups[origin, fit.k].append(fit)
-    obr = cache(forecasts.obr_matrix)
     for (origin, k), group in groups.items():
         seed = seeds.forecast_paths(origin, k)
         name = _uniforms(group[0], origin)
@@ -533,8 +565,8 @@ def _paths(store, fits, n, forecasts):
             store.save(name, key, uniforms=uniforms)
         for fit, path, meta in pending:
             p, count = _picked(store, fit, origin, n)
-            data = _data(store, fit, origin)
-            f = obr()[CELLS[:, 0] == origin] if fit.model == "B1" else None
+            data = given.data[_name("fits", fit, origin)]
+            f = given.matrices["OBR", None][CELLS[:, 0] == origin] if fit.model == "B1" else None
             pairs, means = _route(fit).paths(fit.model, p, data, u, z, f)
             digest = records.array_sha256(_weights(fit, p, data, uniforms))
             source = store.rows[_name("fits", fit, origin)]["input_sha256"]
@@ -562,19 +594,11 @@ def _beta_record(mean, chol):
     return {"beta_mean": mean.tolist(), "beta_chol": chol.tolist()}
 
 
-def _combinations(store, fits, shifts, n, combos, forecasts):
+def _combinations(store, fits, shifts, n, combos, given):
     """Learn in calendar order, with a separate likelihood per signal (REGISTRATION.md, A2, A2M)."""
     groups = defaultdict(list)
     for job in shifts:
         groups[job.base_cfg, job.base].append(job)
-    outturns = cache(combos.y_matrix)
-
-    @cache
-    def matrix(source, variant):
-        if source == "OBR":
-            return forecasts.obr_matrix()
-        return forecasts.signal_matrix(source, variant=variant)
-
     for fit in fits:
         jobs = groups[fit.cfg, fit.arm]
         if fit.forward or not jobs:
@@ -600,17 +624,17 @@ def _combinations(store, fits, shifts, n, combos, forecasts):
             here = CELLS[:, 0] == origin
             earlier = (CELLS.sum(axis=1) < origin) & np.isfinite(mu).all(axis=1)
             p, count = _picked(store, fit, origin, n)
-            data = _data(store, fit, origin)
+            data = given.data[_name("fits", fit, origin)]
             pairs = store.array(_name("paths", fit, origin), "pairs")
             z_beta = generator.crn(origin, fit.k, n_draws=n)[2]
             learned = {}
             options = {"covariance": _route(fit).error_covariance} if fit.s == 24 else {}
             sources = store.rows[_name("fits", fit, origin)]["input_sha256"]
             for name, key, job in pending:
-                f = matrix(job.source, job.variant)
+                f = given.matrices[job.source, job.variant]
                 option = (job.treatment, job.source, job.variant, job.b_mu, job.independent)
                 if option not in learned:
-                    y = outturns(fit.vintage, job.treatment)
+                    y = given.outturns[fit.vintage, job.treatment]
                     learned[option] = combos.learn(
                         fit.arm, p, data, earlier, mu, var_mu, y, f,
                         b_mu=job.b_mu, independent=job.independent, **options)
@@ -637,7 +661,7 @@ def _combinations(store, fits, shifts, n, combos, forecasts):
                                   "input_sha256": source, **posterior}, pairs=combined, **extra)
 
 
-def _forward(store, fits, combos, forecasts):
+def _forward(store, fits, combos, given):
     """Share mapping normals and leave latest paths standalone (Forward distributions)."""
     for fit in fits:
         if not fit.forward or not _passed(store, fit, 2026):
@@ -663,21 +687,20 @@ def _forward(store, fits, combos, forecasts):
             continue
         rows = diagnostics.retained(store.array(source, "draws"), base)[0]
         p_all = params.unpack(base, rows)
-        data = _data(store, fit, 2026)
+        data = given.data[source]
         pairs, z_beta = generator.forward(base, p_all, data, 0, return_z_beta=True)
         retained = {"R": len(rows), "pick_rule": "all"}
         if mappings:
             history = next(item for item in fits if item.cfg == "k0" and item.arm == base)
             mu, var_mu = _history(store, history)
-            y = combos.y_matrix(history.vintage, "measured").copy()
+            y = given.outturns[history.vintage, "measured"].copy()
             y[~np.isfinite(mu)] = np.nan
-            f = forecasts.obr_matrix()
-            f_forward = forecasts.obr_forward()
             sources = {**row["input_sha256"], **_forecast_inputs(store, "OBR"),
                        **_forecast_inputs(store, "forward")}
             for label, meta in mappings.items():
                 combined, mean, chol = combos.forward(
-                    base, p_all, data, pairs, z_beta, mu, var_mu, y, f, f_forward, meta["mapping"])
+                    base, p_all, data, pairs, z_beta, mu, var_mu, y, given.matrices["OBR", None],
+                    given.forward, meta["mapping"])
                 store.save(label, {**meta, **retained, "input_sha256": sources,
                                    **_beta_record(mean, chol)}, pairs=combined)
                 del combined
@@ -698,8 +721,12 @@ def main(argv=None):
         parser.error("--workers must be positive")
     if args.doubled and args.stage == "sensitivities":
         parser.error("--doubled applies to k0 through k4")
+    if args.out.resolve().is_relative_to(ROOT):
+        # Its files would make the tree dirty, which stops the run after the fits.
+        parser.error("--out must lie outside the repository")
 
     provenance = _provenance()
+    _public(provenance)
     fits, shifts, stages = _plan(args.stage, args.doubled)
     imported = _name("fits", IMPORTED, 2026)
     external = None
@@ -722,24 +749,22 @@ def main(argv=None):
     from uprating_model import combos, forecasts
 
     seeds.assert_unique(seeds.all_registered())
-    _preflight(fits, shifts, combos, forecasts)
+    given = _Inputs(store, fits, shifts, combos, forecasts)
+    _recheck(store)
     if external is not None:
         row, draws = external
-        row["input_sha256"] = _fit_inputs(IMPORTED, 2026, configs.data(IMPORTED, 2026))
-        row["input_sha256"] = {**row["input_sha256"], "forward-A0M.npy": FORWARD_SHA256}
-        store.save(imported, row, draws=draws)
+        store.save(imported, {**row, "input_sha256": given.files[imported]}, draws=draws)
     n = N_DRAWS * (2 if args.doubled else 1)
-    _fits(store, fits, min(args.workers, MAX_WORKERS))
-    # The later phases read the input files again, so each starts from a fresh check.
+    _fits(store, fits, min(args.workers, MAX_WORKERS), given)
     _recheck(store)
-    _paths(store, fits, n, forecasts)
+    _paths(store, fits, n, given)
     _recheck(store)
-    _combinations(store, fits, shifts, n, combos, forecasts)
+    _combinations(store, fits, shifts, n, combos, given)
     _recheck(store)
-    _forward(store, fits, combos, forecasts)
+    _forward(store, fits, combos, given)
     _recheck(store)
     _check_inventory(store, fits, shifts)
-    store.finish(stages)
+    store.finish(stages, given.code_files)
     return 0
 
 

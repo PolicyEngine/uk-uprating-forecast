@@ -1,11 +1,13 @@
 """A complete arm run on disk, built from invented series (REGISTRATION.md, Outputs).
 
 Every observation, outturn and forecast is random. Only the signals' coverage
-masks come from the committed files. Chains are short, the gate's decisions are
+comes from committed files, the two tables that list covered cells and hold no
+forecast. Chains are short, the gate's decisions are
 scripted and every seed is unregistered, so nothing here says anything about
 the paper's series. Tests of later steps read the files this writes.
 """
 
+import csv
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from types import SimpleNamespace
@@ -15,10 +17,12 @@ import numpy as np
 
 from scripts import fit_arms as runner
 from uprating_model import (
-    arms, configs, diagnostics, env, forecasts, generator, inputs, params, records, runs, seeds,
+    arms, configs, diagnostics, efo_readings, env, forecasts, generator, inputs, params, records,
+    runs, seeds,
 )
+from uprating_model.inference import CELLS
 
-ORIGINS = (2010, 2011, 2012, 2017, 2019, 2022)
+ORIGINS = (2010, 2011, 2012, 2017, 2020, 2022)
 FAILED = ("k0", "A0", 2012)  # Misses the gate twice.
 RERUN = ("k0", "A0M", 2011)  # Passes only on its rerun.
 DRAWS = 8
@@ -68,6 +72,15 @@ def _arm_data(origin, vintage, start=1993, forward=False, with_survey=False):
     return data
 
 
+def _efo_data(origin, vintage, with_survey=False):
+    """Move the 2020 and 2021 readings, as efo_readings does (REGISTRATION.md, Sensitivities)."""
+    data = _arm_data(origin, vintage, with_survey=with_survey)
+    if origin in (2020, 2021):
+        z = _series(8)[data["years"][1:] - 1985]
+        data.update(z=np.where(np.isnan(data["z"]), np.nan, z), z_o=_series(8)[origin - 1985])
+    return data
+
+
 def _b1_data(origin, *_, **__):
     """Match the layout of B1's two likelihood blocks (REGISTRATION.md, A1 and A1′)."""
     rng = np.random.default_rng([95, 3, origin])
@@ -83,6 +96,27 @@ def outturns(origin, vintage):
     return {str(t): y[t - 1985].tolist() for t in range(origin + 1, origin + 5)}
 
 
+def _masks():
+    """Read which cells each signal covers, without loading a forecast (REGISTRATION.md, Signals)."""
+    index = {cell: i for i, cell in enumerate(map(tuple, CELLS))}
+    masks = {(s, v): np.zeros((len(CELLS), 2), bool)
+             for s, v in [("S2", None), ("S4", None), *(("S3", v) for v in _VARIANTS)]}
+
+    def rows(name):
+        with (inputs.DATA / name).open(encoding="utf-8", newline="") as stream:
+            return list(csv.DictReader(stream))
+
+    for row in rows("signal_family.csv"):
+        for (signal, variant), mask in masks.items():
+            if signal == row["signal"] and variant in (None, "wedge_2011"):
+                mask[index[int(row["origin"]), int(row["h"])]] = row["cpi"] == "1", row["earnings"] == "1"
+    for row in rows("dates/s3_coverage.csv"):
+        for variant in ("eight_month", "september"):
+            if row["variant"] == forecasts._S3_FORWARD[variant] and row["covered"] == "True":
+                masks["S3", variant][index[int(row["origin"]), int(row["h"])], 0] = True
+    return masks
+
+
 def _forecast(mask, *key):
     values = _MEAN + np.random.default_rng([95, 7, *key]).normal(size=mask.shape)
     return np.where(mask, values, np.nan)
@@ -90,7 +124,8 @@ def _forecast(mask, *key):
 
 def schedule(origins=ORIGINS, sets=2):
     """Cut the registered schedule to the configurations that differ in kind."""
-    keep = {"a1", "fwd", "k0-s04", "k0-s14", "k0-s23", *(f"k{k}" for k in range(sets))}
+    keep = {"a1", "fwd", "k0-s04", "k0-s14", "k0-s16", "k0-s23", "k0-s24",
+            *(f"k{k}" for k in range(sets))}
     fits = tuple(f if f.forward else replace(f, origins=tuple(origins))
                  for f in configs.fits() if f.cfg in keep)
     shifts = tuple(c for c in configs.combinations() if c.base_cfg in keep)
@@ -105,8 +140,7 @@ def install(monkeypatch, tmp_path, *, origins=ORIGINS, sets=2, draws=DRAWS, kept
     stored files sees the same invented inputs. A base run of two seed sets at
     the default sizes takes about 15 MB, so remove out when done with it.
     """
-    masks = {(s, v): np.isfinite(forecasts.signal_matrix(s, variant=v))
-             for s, v in [("S2", None), ("S4", None), *(("S3", v) for v in _VARIANTS)]}
+    masks = _masks()
     fits, shifts = schedule(origins, sets)
 
     def arm_fit(origin, arm, k=0, s=None):
@@ -137,7 +171,7 @@ def install(monkeypatch, tmp_path, *, origins=ORIGINS, sets=2, draws=DRAWS, kept
         (configs, "fits", lambda: fits), (configs, "combinations", lambda: shifts),
         (inputs, "arm_data", _arm_data), (inputs, "a1prime_data", _b1_data),
         (inputs, "b1_data_latest", lambda *, origin: _b1_data(origin)),
-        (inputs, "scoring_outturns", outturns),
+        (inputs, "scoring_outturns", outturns), (efo_readings, "arm_data", _efo_data),
         (forecasts, "obr_matrix", lambda: _forecast(np.ones((52, 2), bool), 0)),
         (forecasts, "signal_matrix", signal_matrix),
         (forecasts, "obr_forward", lambda: _forecast(np.ones((4, 2), bool), 9)),

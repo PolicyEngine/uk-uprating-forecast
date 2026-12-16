@@ -3,6 +3,7 @@
 import ast
 import hashlib
 import json
+import subprocess
 import sys
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
@@ -226,6 +227,11 @@ def test_five_phases_spawn(job, monkeypatch):
     imported = records.load(out / "fits/fwd/A0M/2026.json")
     assert imported["original_provenance"] == {"code": {"commit": "earlier"}}
     assert imported["original_run"] == "original" and imported["run"] == "same"
+    assert {key: imported[key] for key in ("cfg", "arm", "origin", "model", "vintage", "start",
+                                           "priors", "nu_fixed")} == dict(
+        cfg="fwd", arm="A0M", origin=2026, model="A0M", vintage="as_published", start=1993,
+        priors=None, nu_fixed=None)
+    assert imported["input_sha256"] == {"fake.csv": "example", "forward-A0M.npy": runner.FORWARD_SHA256}
     assert (out / "fits/fwd/A0M/2026.npy").read_bytes() == job.external.read_bytes()
     assert not (out / "paths/k0/A0/2011.json").exists()
     assert not (out / "combos/k0/measured/A2/2011.npy").exists()
@@ -360,6 +366,8 @@ def test_stages_and_doubling(job, first, second):
     assert not (job.out / "fits/k0-s23d").exists()
     row = records.load(job.out / "combos/k0d-s12/measured/A2/2013.json")
     assert (row["base_cfg"], row["pick"], row["kind"]) == ("k0d", 12, "truncated")
+    # The doubled draws extend the base set's own redraw streams.
+    assert job.log.truncated == [[96, 2010, 0], [96, 2013, 0]] * 2
     assert np.load(job.out / "combos/k0d-s12/measured/A2/2013.beta.npy").shape == (12, 2, 4)
     assert not (job.out / "fits/k0d/A0/2011.json").exists()
     assert not (job.out / "paths/k0d/A0/2011.json").exists()
@@ -515,8 +523,20 @@ def test_completion_requires_configuration_inventory(job):
     """Stage labels alone must never publish a complete run (Outputs)."""
     store = runner._Store(job.out, job.provenance)
     with pytest.raises(ValueError, match="incomplete run"):
-        store.finish(["core", "sensitivities"])
+        store.finish(["core", "sensitivities"], {})
     assert not (job.out / "arms.json").exists()
+
+
+def test_doubled_inventory_includes_the_truncated_weights(job):
+    """Every set is complete only with its truncated combination (Monte Carlo check)."""
+    runner.main(job.args)
+    runner.main([*job.args, "--doubled"])
+    for cfg, plan in (("k0-s12", runner._plan("all")), ("k0d-s12", runner._plan("all", True))):
+        store = runner._Store(job.out, job.provenance)
+        runner._check_inventory(store, *plan[:2])
+        del store.rows[f"combos/{cfg}/measured/A2/2013"]
+        with pytest.raises(ValueError, match=f"missing combos/{cfg}/measured/A2/2013"):
+            runner._check_inventory(store, *plan[:2])
 
 
 def test_doubled_gate_drops(job, monkeypatch):
@@ -608,7 +628,8 @@ def test_missing_signals_bitwise(job, monkeypatch):
         sources = _data(fit, o)["sources"]["input_sha256"]
         store.save(f"fits/k0/A0M/{o}", dict(passed=True, input_sha256=sources), draws=draws)
         store.save(f"paths/k0/A0M/{o}", {}, pairs=pairs, means=pairs[:, 0])
-    runner._combinations(store, [fit], jobs, 6, job.combos, job.forecasts)
+    given = runner._Inputs(store, [fit], jobs, job.combos, job.forecasts)
+    runner._combinations(store, [fit], jobs, 6, job.combos, given)
     for shift in jobs:
         f = matrices[shift.source, shift.variant]
         for o in fit.origins:
@@ -755,16 +776,18 @@ def test_submissions(monkeypatch):
 
         def submit(self, function, model, data, seed, **kwargs):
             assert function is arms.fit and tuple(seed) not in sent
-            sent[tuple(seed)] = model, data["sources"]["input_sha256"], kwargs
+            sent[tuple(seed)] = model, data["fit"], kwargs
             return super().submit(lambda: {"seed": seed, "draws": None})
 
     monkeypatch.setattr(runner, "ProcessPoolExecutor", Pool)
-    monkeypatch.setattr(configs, "data", lambda fit, o: {"sources": {"input_sha256": (fit, o)}})
+    monkeypatch.setattr(configs, "data", lambda fit, o: {
+        "fit": (fit, o), "sources": {"input_sha256": {"fit": (fit, o)}}})
     monkeypatch.setattr(runner, "_fit_record", lambda fit, result: {"fit": fit})
     store = SimpleNamespace(
         provenance={"code": {"digest": ""}, "inputs": {"digest": ""}}, get=lambda *a, **kw: None,
-        save=lambda name, row, draws: stored.update({name: row}))
-    runner._fits(store, configs.fits(), 4)
+        rows={}, save=lambda name, row, draws: stored.update({name: row}))
+    given = runner._Inputs(store, configs.fits(), (), *_interfaces(None))
+    runner._fits(store, configs.fits(), 4, given)
     expected = {
         tuple(seeds.arm_fit(o, fit.arm, fit.k, fit.s)): (fit.model, (fit, o), dict(
             adapt=20_000, kept=100_000, thin=40, priors=fit.priors, nu_fixed=fit.nu_fixed, reruns=True))
@@ -772,14 +795,22 @@ def test_submissions(monkeypatch):
     }
     assert sent == expected and len(stored) == len(sent) == 796
     for row in stored.values():
-        assert row["input_sha256"] == (row["fit"], row["origin"]) == sent[tuple(row["seed"])][1]
+        assert row["input_sha256"]["fit"] == (row["fit"], row["origin"]) == sent[tuple(row["seed"])][1]
 
 
-def test_failed_write_cancels_fits(job, monkeypatch):
-    """A full disk must not wait for the whole queue (REGISTRATION.md, Outputs)."""
-    calls = []
+@pytest.mark.parametrize("cause", ["worker", "disk"])
+def test_first_failure_stops_the_fits(job, monkeypatch, cause):
+    """No fit may wait behind one that fails, or it would still run (REGISTRATION.md, Outputs)."""
+    calls, live, peak = [], set(), []
+    fit = arms.fit
 
     class Pool(ThreadPoolExecutor):
+        def submit(self, *args, **kwargs):
+            future = super().submit(*args, **kwargs)
+            live.add(future)
+            peak.append(sum(not f.done() for f in live))
+            return future
+
         def shutdown(self, wait=True, *, cancel_futures=False):
             calls.append(cancel_futures)
             super().shutdown(wait, cancel_futures=cancel_futures)
@@ -787,25 +818,41 @@ def test_failed_write_cancels_fits(job, monkeypatch):
     def full(self, name, row, **arrays):
         raise OSError("no space")
 
-    runner.main([*job.args, "--stage", "sensitivities"])
-    monkeypatch.setattr(runner, "ProcessPoolExecutor", lambda **kwargs: Pool(1))
-    monkeypatch.setattr(runner, "_forward_fit", lambda path: pytest.fail("imported twice"))
-    monkeypatch.setattr(runner._Store, "save", full)
+    def broken(*args, **kwargs):
+        raise OSError("no space")
+
+    schedule = [f for f in configs.fits() if not f.forward]
     store = runner._Store(job.out, job.provenance)
+    given = runner._Inputs(store, schedule, (), job.combos, job.forecasts)
+    monkeypatch.setattr(runner, "ProcessPoolExecutor", lambda **kwargs: Pool(2))
+    if cause == "disk":
+        monkeypatch.setattr(runner._Store, "save", full)
+    else:
+        monkeypatch.setattr(arms, "fit", lambda model, *a, **kw: (broken if model == "A0" else fit)(
+            model, *a, **kw))
     with pytest.raises(OSError, match="no space"):
-        runner._fits(store, [f for f in configs.fits() if f.cfg == "k1"], 2)
+        runner._fits(store, schedule, 2, given)
     assert calls[0] is True
+    # Eight fits are scheduled. One failed, and at most one more was already running.
+    assert max(peak) <= 2 and len(live) == 2
 
 
-@pytest.mark.parametrize("phase", ["_fits", "_paths", "_combinations", "_forward"])
+_PHASES = ("_fits", "_paths", "_combinations", "_forward")
+
+
+@pytest.mark.parametrize("phase", ["_Inputs", *_PHASES])
 def test_changed_identity_stops(job, monkeypatch, phase):
-    """Check the code and inputs again after each phase (REGISTRATION.md, Outputs)."""
+    """Start no phase after the code or inputs change (REGISTRATION.md, Outputs)."""
     run = getattr(runner, phase)
     changed = {**job.provenance, "inputs": {**job.provenance["inputs"], "digest": "changed"}}
     with monkeypatch.context() as m:
+        for later in (_PHASES if phase == "_Inputs" else _PHASES[_PHASES.index(phase) + 1:]):
+            m.setattr(runner, later, lambda *args: pytest.fail("started the next phase"))
+
         def edit(*args):
-            run(*args)
+            result = run(*args)
             m.setattr(runner, "_provenance", lambda: changed)
+            return result
 
         m.setattr(runner, phase, edit)
         with pytest.raises(ValueError, match="changed during the run"):
@@ -815,42 +862,130 @@ def test_changed_identity_stops(job, monkeypatch, phase):
     assert _verify(job.out)["complete"]
 
 
-@pytest.mark.parametrize("phase", ["_fits", "_paths", "_combinations"])
-def test_changed_input_files_stop(job, monkeypatch, phase):
-    """Refuse paths or weights from files other than the fit's own (REGISTRATION.md, Outputs)."""
-    run = getattr(runner, phase)
+@pytest.mark.parametrize("doubled", [False, True])
+def test_edited_files_cannot_reach_a_record(job, monkeypatch, doubled):
+    """Use the copies read before the first fit, whatever happens on disk later (Outputs)."""
+    other = job.out.with_name("other")
+    extra = ["--doubled"] if doubled else []
+    for out in (job.out, other):
+        if doubled:
+            runner.main([*job.args[:-1], str(out)])
+    runner.main([*job.args, *extra])
+    load = runner._Inputs
 
-    def data(fit, origin):
-        return {**_data(fit, origin), "sources": {"input_sha256": {"fake.csv": "edited"}}}
+    def then_edit(*args):
+        given = load(*args)
+        # Every later read of a file would now fail.
+        for module, name in ((configs, "data"), (job.forecasts, "obr_matrix"),
+                             (job.forecasts, "signal_matrix"), (job.forecasts, "obr_forward"),
+                             (job.combos, "y_matrix")):
+            monkeypatch.setattr(module, name, lambda *a, **kw: pytest.fail("read an input again"))
+        return given
 
-    def edit(*args):
-        run(*args)
-        monkeypatch.setattr(configs, "data", data)
+    monkeypatch.setattr(runner, "_Inputs", then_edit)
+    runner.main([*job.args[:-1], str(other), *extra])
+    assert (other / "manifest.sha256").read_bytes() == (job.out / "manifest.sha256").read_bytes()
 
-    monkeypatch.setattr(runner, phase, edit)
-    with pytest.raises(ValueError, match="input files changed since fits/"):
+
+def test_inputs_are_read_only(job):
+    """No phase can edit what the next one reads (REGISTRATION.md, On failure)."""
+    store = runner._Store(job.out, job.provenance)
+    given = runner._Inputs(store, configs.fits(), configs.combinations(), job.combos, job.forecasts)
+    arrays = [*given.matrices.values(), *given.outturns.values(), given.forward,
+              *(v for data in given.data.values() for v in data.values() if isinstance(v, np.ndarray))]
+    assert len(arrays) > 20 and not any(a.flags.writeable for a in arrays)
+    assert all("sources" not in data for data in given.data.values())
+
+
+@pytest.mark.parametrize("name", ["fits/k0/A0/2013", "fits/k0/A1prime/2010", "fits/fwd/A0M/2026"])
+def test_resumed_fits_need_the_same_files(job, name):
+    """A stored fit must name exactly the files a new one would (REGISTRATION.md, Outputs)."""
+    runner.main([*job.args, "--stage", "core"])
+    store = runner._Store(job.out, job.provenance)
+    files = store.rows[name]["input_sha256"]
+    for other in ({}, {**files, "fake.csv": "edited"}, {**files, "more.csv": "example"}):
+        store.rows[name] = {**store.rows[name], "input_sha256": other}
+        with pytest.raises(ValueError, match=f"input files changed since {name}"):
+            runner._Inputs(store, *runner._plan("core")[:2], job.combos, job.forecasts)
+
+
+@pytest.mark.parametrize("change", ["during", "after"])
+def test_changed_array_stops(job, monkeypatch, change):
+    """Verify the bytes used, and every file again before publishing (Forecast draws)."""
+    forward, finish = runner._forward, runner._Store.finish
+    source = job.out / "fits/fwd/A0M/2026.npy"
+
+    def drift():
+        draws = np.load(source)
+        draws[..., 4] += .125
+        records.write_array(source, draws)
+
+    if change == "during":
+        monkeypatch.setattr(runner, "_forward", lambda *args: (drift(), forward(*args)))
+    else:
+        monkeypatch.setattr(runner._Store, "finish", lambda *args: (drift(), finish(*args)))
+    with pytest.raises(ValueError, match="checksum mismatch in fits/fwd/A0M/2026.npy"):
         runner.main(job.args)
+    assert not (job.out / "arms.json").exists() and not (job.out / "manifest.sha256").exists()
+    # A changed pool must stop the phase that reads it, before that phase writes anything.
+    assert (job.out / "forward/A0M.json").exists() == (change == "after")
 
 
-@pytest.mark.parametrize("missing", ["fit", "module", "signal", "outturn", "OBR"])
+def test_no_output_inside_the_repository(job, capsys):
+    """New files there would make the tree dirty and stop the run after its fits (On failure)."""
+    for folder in (runner.ROOT, runner.ROOT / "results"):
+        with pytest.raises(SystemExit):
+            runner.main([*job.args[:-1], str(folder)])
+        assert "outside the repository" in capsys.readouterr().err
+    assert not (runner.ROOT / "results").exists()
+
+
+def test_no_local_names_in_records(job, monkeypatch):
+    """Refuse a path or host name before any record holds it (REGISTRATION.md, Outputs)."""
+    path = job.external.with_suffix(".json")
+    record = json.loads(path.read_text())
+    for private in ("/opt/private", f"built in {Path.home()}", f"on {runner.platform.node()}"):
+        runs.write(path, {**record, "provenance": {"code": {"built": private}}})
+        with pytest.raises(ValueError, match="local path or host"):
+            runner.main(job.args)
+        runs.write(path, record)
+        with monkeypatch.context() as m:
+            m.setattr(runner, "_provenance", lambda: {**job.provenance, "software": {"blas": private}})
+            with pytest.raises(ValueError, match="local path or host"):
+                runner.main(job.args)
+    assert not job.out.exists()
+
+
+@pytest.mark.parametrize("missing", ["fit", "module", "S2", "S3", "S4", "september", "outturn",
+                                     "OBR", "autumn", "paths", "forecast_weights",
+                                     "gaussian_components", "error_covariance"])
 def test_missing_input_stops_before_any_fit(job, monkeypatch, missing):
     """Load what the later phases need before the first fit (REGISTRATION.md, Outputs)."""
     def absent(*args, **kwargs):
         raise FileNotFoundError("missing")
 
-    if missing == "fit":
-        monkeypatch.setattr(configs, "data", lambda fit, o: absent() if o == 2026 else _data(fit, o))
-    elif missing == "module":
+    signals = [("S2", None), ("S3", None), ("S4", None), ("S3", "september")]
+    shifts = (*configs.combinations(), *(configs.Combo("k0", "A0M", "measured", s, source=s, variant=v)
+                                         for s, v in signals))
+    monkeypatch.setattr(configs, "combinations", lambda: shifts)
+    monkeypatch.setattr(job.forecasts, "signal_matrix", lambda source, variant=None: (
+        absent() if missing in (source if variant is None else "", variant) else np.ones((52, 2))))
+    calls = ("paths", "forecast_weights", "gaussian_components", "error_covariance")
+    if missing in ("module", *calls):
         fits = (*configs.fits(), configs.Fit("k0-s24", "A0M", "A0M", (2010,), s=24))
         monkeypatch.setattr(configs, "fits", lambda: fits)
         monkeypatch.delattr(uprating_model, "one_reading", raising=False)
-        monkeypatch.setitem(sys.modules, "uprating_model.one_reading", None)
-    else:
-        module, name = {"signal": (job.forecasts, "signal_matrix"), "outturn": (job.combos, "y_matrix"),
-                        "OBR": (job.forecasts, "obr_forward")}[missing]
+        module = SimpleNamespace(**{name: absent for name in calls if name != missing})
+        monkeypatch.setitem(sys.modules, "uprating_model.one_reading",
+                            None if missing == "module" else module)
+    elif missing == "fit":
+        monkeypatch.setattr(configs, "data", lambda fit, o: absent() if o == 2026 else _data(fit, o))
+    elif missing in ("outturn", "OBR", "autumn"):
+        module, name = {"outturn": (job.combos, "y_matrix"), "OBR": (job.forecasts, "obr_matrix"),
+                        "autumn": (job.forecasts, "obr_forward")}[missing]
         monkeypatch.setattr(module, name, absent)
     monkeypatch.setattr(runner, "_fits", lambda *args: pytest.fail("fitted first"))
-    with pytest.raises(ImportError if missing == "module" else FileNotFoundError):
+    with pytest.raises((ImportError, AttributeError, FileNotFoundError)):
         runner.main(job.args)
 
 
@@ -875,6 +1010,7 @@ def test_code_files(job):
     """Record each source file once, so a scoring fix need not repeat the fits (Outputs)."""
     runner.main(job.args)
     files = records.load(job.out / "arms.json")["code_files"]
-    assert {"scripts/fit_arms.py", "src/uprating_model/gates/models.py"} < files.keys()
-    assert files["src/uprating_model/arms.py"] == records.sha256(Path(arms.__file__))
-    assert all(name.endswith(".py") for name in files)
+    tracked = subprocess.check_output(["git", "--no-optional-locks", "ls-files", "src", "scripts"],
+                                      cwd=runner.ROOT, text=True).split()
+    assert files == {name: records.sha256(runner.ROOT / name) for name in tracked
+                     if name.endswith(".py")}

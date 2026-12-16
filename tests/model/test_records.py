@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import numpy as np
@@ -47,13 +48,40 @@ def test_array_hash_covers_npy_bytes(tmp_path):
 
 
 def test_bytes_reach_the_disk_before_the_rename(tmp_path, monkeypatch):
-    """A power loss must not leave a sealed name on an empty file (Outputs)."""
+    """A power loss must not leave a sealed name on an empty or private file (Outputs)."""
     steps, replace = [], Path.replace
-    monkeypatch.setattr(records.os, "fsync", lambda fd: steps.append("sync"))
-    monkeypatch.setattr(Path, "replace", lambda a, b: steps.append("rename") or replace(a, b))
-    records.write(tmp_path / "fit.json", {"passed": True})
-    records.write_array(tmp_path / "fit.npy", np.zeros(3))
-    assert steps == ["sync", "rename"] * 2
+
+    def sync(fd):
+        stat = os.fstat(fd)
+        steps.append((stat.st_size, stat.st_mode & 0o777))
+
+    def rename(temp, target):
+        steps.append((temp.stat().st_size, "renamed"))
+        return replace(temp, target)
+
+    monkeypatch.setattr(records.os, "fsync", sync)
+    monkeypatch.setattr(Path, "replace", rename)
+    for name, write, value in (("fit.json", records.write, {"passed": True}),
+                               ("fit.npy", records.write_array, np.zeros(3))):
+        write(tmp_path / name, value)
+        size = (tmp_path / name).stat().st_size
+        # The whole file is written and readable before the sync, and the sync precedes the rename.
+        assert size > 0 and steps == [(size, 0o644), (size, "renamed")]
+        steps.clear()
+
+
+def test_cleanup_keeps_the_first_error(tmp_path, monkeypatch):
+    """Report the write that failed, not the tidying after it (REGISTRATION.md, On failure)."""
+    def fail(message):
+        def raiser(*args, **kwargs):
+            raise OSError(message)
+        return raiser
+
+    monkeypatch.setattr(records.os, "fsync", fail("no space"))
+    monkeypatch.setattr(Path, "unlink", fail("no such file"))
+    with pytest.raises(OSError, match="no space"):
+        records.write(tmp_path / "fit.json", {"passed": True})
+    assert not (tmp_path / "fit.json").exists()
 
 
 def test_array_hash_without_file():
