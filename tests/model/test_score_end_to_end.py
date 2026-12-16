@@ -1,0 +1,117 @@
+"""Score a stored synthetic run from the original draws through doubling (REGISTRATION.md, Outputs)."""
+
+import json
+from collections import defaultdict
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+import pytest
+
+from scripts import fit_arms
+from tests.model import synthetic_run
+from uprating_model import configs, records, runs
+
+score = pytest.importorskip("scripts.score")
+
+ORIGINS = (2017, 2019)  # Overlap in 2020 and 2021.
+
+
+def _check_difference(out, row, treatment, metric, left, right, signal=False):
+    """Rebuild the two levels of averaging (REGISTRATION.md, Paired differences and inference)."""
+    by_year = defaultdict(list)
+    for side, source in (("arm", left), ("comparator", right)):
+        assert (row[side]["cfg"], row[side]["arm"]) == source
+    for origin in ORIGINS:
+        a, b = [records.load(out / f"cells/{cfg}/{treatment}/{arm}/{origin}.json")["cells"]
+                for cfg, arm in (left, right)]
+        # S3 covers just these horizons at the two origins in data/signal_family.csv.
+        horizons = {2017: (3, 4), 2019: (4,)}[origin] if signal else range(1, 5)
+        for h in horizons:
+            by_year[origin + h].append(a[str(h)][metric] - b[str(h)][metric])
+    means = [sum(values) / len(values) for values in by_year.values()]
+    actual = row["subsets"]["test_b"]
+    assert actual["n"] == len(means)
+    assert actual["statistic"] == pytest.approx(sum(means) / len(means), rel=0, abs=1e-12)
+
+
+def _check_contrasts(out, results, cfg):
+    """Check both metrics, including the truncated shift's fallback (REGISTRATION.md, Scores)."""
+    for treatment in ("measured", "suspended"):
+        table = results[cfg][treatment]
+        truncated = cfg + "-s12"
+        for metric in ("energy", "log"):
+            for name, arm, base in (("A2M-A0M", "A2M", "A0M"), ("A2-A0", "A2", "A0"),
+                                    ("S3", "S3", "A0M")):
+                _check_difference(out, table[name][metric], treatment, metric,
+                                  (cfg, arm), (cfg, base), signal=name == "S3")
+            row = results[truncated][treatment]["A2M-A0M"][metric]
+            _check_difference(out, row, treatment, metric, (truncated, "A2M"), (cfg, "A0M"))
+
+
+def _check_forward_beta(arms, results):
+    """Compare encompassing estimates with both stored mappings (Forward distributions)."""
+    for base in ("A0", "A0M"):
+        estimates = results["encompassing"][base]["measured"]
+        for mapping in ("primary", "by_target_year"):
+            stored = records.load(arms / f"forward/{base}-{mapping}.json")
+            for k, variable in enumerate(("cpi", "earnings")):
+                posterior = estimates[variable]["by_horizon"]
+                chol = np.array(stored["beta_chol"][k])
+                np.testing.assert_allclose(posterior["mean"], stored["beta_mean"][k],
+                                           rtol=0, atol=1e-10)
+                np.testing.assert_allclose(posterior["sd"], np.sqrt(np.diag(chol @ chol.T)),
+                                           rtol=0, atol=1e-10)
+
+
+def _snapshot(out):
+    """Require strict JSON for every record and hash the entire publication (Outputs)."""
+    digests = {}
+    for path in out.rglob("*"):
+        if path.is_file():
+            if path.name not in (score.MANIFEST, runs.LOCK):
+                assert path.suffix == ".json"
+                json.loads(path.read_bytes(), parse_constant=pytest.fail)
+            digests[path.relative_to(out).as_posix()] = records.sha256(path)
+    assert set(score.OUTPUTS) | {score.MANIFEST, runs.MARKER} <= digests.keys()
+    return digests
+
+
+def test_score_and_double(monkeypatch, tmp_path, triple_lock):
+    """Run all five sets, then extend and resume (REGISTRATION.md, Monte Carlo check)."""
+    with TemporaryDirectory(dir=tmp_path) as directory:
+        root = Path(directory)
+        job = synthetic_run.install(monkeypatch, root, origins=ORIGINS, sets=5, draws=4, kept=8)
+        # Keep the full seed sets, truncated shifts and the latest-vintage forward pair.
+        fits = tuple(f for f in job.fits if f.s is None or f.s == 14)
+        shifts = tuple(c for c in job.shifts if c.cfg in fit_arms.SETS or (
+            c.cfg in ("k0-s12", "k0-s14") and c.arm in ("A2M", "A2")))
+        monkeypatch.setattr(configs, "fits", lambda: fits)
+        monkeypatch.setattr(configs, "combinations", lambda: shifts)
+        out = root / "scores"
+        calibration = root / "calibration.json"
+        records.write(calibration, {"iid": False, "calibration": {
+            "test_b": {"kappa": 1.1}, "test_a": {"kappa": 1.2}, "test_b_ex_2021_23": {"kappa": 1.3}}})
+        # Keep the fixture's invented inputs in process. Supply only synthetic registrations
+        # and omit the external A1 reference. The entire scoring pipeline runs unchanged.
+        tables = {"POWER_HASHES.md": f"| calibration.json | {records.sha256(calibration)} |"}
+        monkeypatch.setattr(score, "_table", tables.__getitem__)
+        monkeypatch.setattr(score, "_published", lambda: [])
+        monkeypatch.setattr(score, "ProcessPoolExecutor", fit_arms.ProcessPoolExecutor)
+        for extra, cfg in (([], "k0"), (["--doubled"], "k0d")):
+            job.run(*extra)
+            tables["DRAW_HASHES.md"] = records.sha256(job.out / "manifest.sha256")
+            args = ["--arms", str(job.out), "--out", str(out), "--workers", "1",
+                    "--calibration", str(calibration), *extra]
+            assert score.main(args) == 0
+            expected = _snapshot(out)
+            results = records.load(out / "contrasts.json")
+            assert results["doubled"] is bool(extra)
+            _check_contrasts(out, results, cfg)
+            _check_forward_beta(job.out, results)
+            # Force reconstruction on the base run. Also resume the complete doubled run.
+            if not extra:
+                (out / score.MANIFEST).unlink()
+                (out / f"cells/{cfg}/measured/A2M/2017.json").unlink()
+            assert score.main(args) == 0
+            assert _snapshot(out) == expected
