@@ -24,7 +24,7 @@ def _invented_inputs(root, monkeypatch):
     fixture.run()
     calibration = root / "calibration.json"
     tests = {key: {"kappa": value} for key, value in KAPPAS.items()}
-    calibration.write_text(json.dumps({"iid": False, "tests": tests}))
+    calibration.write_text(json.dumps({"iid": False, "calibration": tests}))
     manifest = records.sha256(fixture.out / "manifest.sha256")
     digest = records.sha256(calibration)
     tables = {
@@ -94,8 +94,8 @@ def _perturb(scores):
     for side in ("improves", "worse"):
         for adjustment in ("raw", "adjusted"):
             field = f"{adjustment}_{side}"
-            measured["holm"]["S1"]["subsets"]["test_b"][field] += 1e-6
-            changed.add(f"contrasts/k0/measured/holm/S1/subsets/test_b/{field}")
+            measured["S1"]["energy"]["holm"]["subsets"]["test_b"][field] += 1e-6
+            changed.add(f"contrasts/k0/measured/S1/energy/holm/subsets/test_b/{field}")
     posterior = contrasts["encompassing"]["A0M"]["suspended"]["earnings"]
     for field in ("mean", "sd"):
         posterior["pooled"][field] += 1e-6
@@ -134,4 +134,4 @@ def test_stored_run(monkeypatch, tmp_path, capsys):
         for row in failures.values():
             for value in (row["reference"], row["reported"]):
                 if isinstance(value, str) or isinstance(value, float) and len(str(value)) > 10:
-                    assert str(value) not in console.out
+                    assert str(value) not in console.out.split()

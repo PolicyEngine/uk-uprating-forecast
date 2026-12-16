@@ -1,4 +1,9 @@
-"""Recompute registered scores from sealed draws and compare privately (REGISTRATION.md, Outputs)."""
+"""Recompute registered scores from sealed draws and compare privately (REGISTRATION.md, Outputs).
+
+The arithmetic is score_reference's and this file's own, written without seeing
+scripts/score.py. docs/score_choices.md lists what changed after the two first ran
+together on invented data: lookups, and which fields are compared, but no formula.
+"""
 
 import argparse
 from collections import Counter
@@ -9,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import traceback
 import warnings
 
 import numpy as np
@@ -22,8 +28,10 @@ N_DRAWS = 2500
 TREATMENTS = ("measured", "suspended")
 SUBSETS = ("test_b", "test_a", "test_b_ex_2021_23")
 SIGNALS = ("S1", "S2", "S3", "S4", "S5")
+EX_2021 = "A2M-A0M_ex_2021"
 CONTRASTS = {
     "A2M-A0M": ("A2M", "A0M"),
+    EX_2021: ("A2M", "A0M"),
     "A2-A0": ("A2", "A0"),
     "A1prime-A0M": ("A1prime", "A0M"),
     "A1prime-A0": ("A1prime", "A0"),
@@ -69,11 +77,9 @@ def _calibration(path):
     if "sha256" in data:
         data = records.load(path)
     _require(data["iid"] is False)
-    tests = data.get("tests", data.get("kappas", data))
     kappas = {}
     for name in SUBSETS:
-        entry = tests[name]
-        value = float(entry["kappa"] if isinstance(entry, dict) else entry)
+        value = float(data["calibration"][name]["kappa"])
         _require(np.isfinite(value) and value > 0)
         kappas[name] = value
     return digest, kappas
@@ -179,6 +185,10 @@ class StoredRun:
         for f in self.fits:
             for o in f.origins:
                 name = f"{f.cfg}/{f.arm}/{o}"
+                if f.cfg == f"k{f.k}d" and not self.record(f"fits/k{f.k}/{f.arm}/{o}")["passed"]:
+                    # A base fit that missed the gate twice has no doubled fit.
+                    _require(f"fits/{name}.json" not in self.files)
+                    continue
                 row = self.record("fits/" + name)
                 _require((row["cfg"], row["arm"], row["origin"]) == (f.cfg, f.arm, o))
                 _require((row["model"], row["vintage"], row["start"], row["nu_fixed"])
@@ -372,8 +382,6 @@ def _contrast(scores, cfg, treatment, name, score, mask, kappas):
         "test_b_ex_2021_23": summary([r for r in rows if not 2021 <= r[2] <= 2023],
                                      "test_b_ex_2021_23"),
     }
-    if primary and treatment == "suspended":
-        subsets["test_b_ex_2021"] = summary([r for r in rows if r[2] != 2021])
     result = {"cells": rows, "years": subsets["test_b"]["years"], "subsets": subsets,
               "holds": _holds(subsets)}
     for label, j in (("leave_one_origin_out", 0), ("leave_one_target_year_out", 2)):
@@ -385,6 +393,10 @@ def _contrast(scores, cfg, treatment, name, score, mask, kappas):
         for row in result[group].values():
             del row["years"]
             del row["reason"]
+            if row["outcome"] is None:
+                # The registration leaves these two open where there is no interval.
+                del row["critical"]
+                del row["nominal_level"]
     return result
 
 
@@ -416,6 +428,7 @@ def recompute(run, cfg, kappas):
     with (ROOT / "data/signal_family.csv").open(newline="") as stream:
         for row in csv.DictReader(stream):
             masks[row["signal"]].add((int(row["origin"]), int(row["h"])))
+    masks[EX_2021] = {(o, h) for o in inputs.ORIGINS for h in range(1, 5) if o + h != 2021}
     obr = forecasts.obr_matrix()
     scores = _scores(run, cfg, obr)
     results = {}
@@ -423,9 +436,10 @@ def recompute(run, cfg, kappas):
         results[treatment] = {
             name: {score: _contrast(scores, cfg, treatment, name, score, masks.get(name), kappas)
                    for score in ("energy", "log")}
-            for name in CONTRASTS
+            for name in CONTRASTS if name != EX_2021 or treatment == "suspended"
         }
-    results["measured"]["holm"] = _family(results["measured"])
+    for signal, adjusted in _family(results["measured"]).items():
+        results["measured"][signal]["energy"]["holm"] = adjusted
     encompassing = {base: _encompassing(run, base, obr) for base in ("A0", "A0M")}
     return scores, {cfg: results, "encompassing": encompassing}
 
@@ -484,6 +498,8 @@ class Comparisons:
                              "counts": self.counts, "disagreements": disagreements,
                              "largest_relative_difference": self.largest})
         _print_counts(self.counts, disagreements, self.largest)
+        failed = [row["name"] for row in self.rows if not row["pass"]]
+        print(*failed[:20], sep="\n", end="\n" if failed else "")
         return int(disagreements > 0)
 
 
@@ -542,8 +558,11 @@ def main(argv=None):
             warnings.simplefilter("error", RuntimeWarning)
             return _check(args)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError,
-            ArithmeticError, RuntimeError, RuntimeWarning, np.linalg.LinAlgError):
+            ArithmeticError, RuntimeError, RuntimeWarning, np.linalg.LinAlgError) as error:
         _print_counts(Counter(), 1, 0.0)
+        # Name the place only. A message could hold a value.
+        calls = traceback.extract_tb(error.__traceback__)[-4:]
+        print(type(error).__name__, *(f"{Path(c.filename).name}:{c.lineno}" for c in calls))
         return 1
 
 

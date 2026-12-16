@@ -1,4 +1,4 @@
-"""Score a stored synthetic run from the original draws through doubling (REGISTRATION.md, Outputs)."""
+"""Score a stored synthetic run twice, through doubling, and compare (REGISTRATION.md, Outputs)."""
 
 import json
 from collections import defaultdict
@@ -8,11 +8,9 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import pytest
 
-from scripts import fit_arms
+from scripts import fit_arms, score, score_check
 from tests.model import synthetic_run
 from uprating_model import configs, records, runs
-
-score = pytest.importorskip("scripts.score")
 
 ORIGINS = (2017, 2019)  # Overlap in 2020 and 2021.
 
@@ -78,14 +76,14 @@ def _snapshot(out):
 
 
 def test_score_and_double(monkeypatch, tmp_path, triple_lock):
-    """Run all five sets, then extend and resume (REGISTRATION.md, Monte Carlo check)."""
+    """Run all five sets, then extend and resume, with both scorers (REGISTRATION.md, Monte Carlo check)."""
     with TemporaryDirectory(dir=tmp_path) as directory:
         root = Path(directory)
         job = synthetic_run.install(monkeypatch, root, origins=ORIGINS, sets=5, draws=4, kept=8)
-        # Keep the full seed sets, truncated shifts and the latest-vintage forward pair.
-        fits = tuple(f for f in job.fits if f.s is None or f.s == 14)
+        # Keep the full seed sets, truncated shifts, the latest vintage and the CPI-only fits.
+        fits = tuple(f for f in job.fits if f.s in (None, 14, 24))
         shifts = tuple(c for c in job.shifts if c.cfg in fit_arms.SETS or (
-            c.cfg in ("k0-s12", "k0-s14") and c.arm in ("A2M", "A2")))
+            c.cfg in ("k0-s12", "k0-s14", "k0-s24") and c.arm in ("A2M", "A2")))
         monkeypatch.setattr(configs, "fits", lambda: fits)
         monkeypatch.setattr(configs, "combinations", lambda: shifts)
         out = root / "scores"
@@ -94,15 +92,18 @@ def test_score_and_double(monkeypatch, tmp_path, triple_lock):
             "test_b": {"kappa": 1.1}, "test_a": {"kappa": 1.2}, "test_b_ex_2021_23": {"kappa": 1.3}}})
         # Keep the fixture's invented inputs in process. Supply only synthetic registrations
         # and omit the external A1 reference. The entire scoring pipeline runs unchanged.
-        tables = {"POWER_HASHES.md": f"| calibration.json | {records.sha256(calibration)} |"}
+        tables = {"POWER_HASHES.md": f"| `calibration.json` | {records.sha256(calibration)} |"}
         monkeypatch.setattr(score, "_table", tables.__getitem__)
+        monkeypatch.setattr(score_check, "_committed", tables.__getitem__)
+        monkeypatch.setattr(score_check, "_input_identity", lambda: (job.provenance["inputs"], None))
+        monkeypatch.setattr(score_check, "N_DRAWS", job.draws)
         monkeypatch.setattr(score, "_published", lambda: [])
         monkeypatch.setattr(score, "ProcessPoolExecutor", fit_arms.ProcessPoolExecutor)
         for extra, cfg in (([], "k0"), (["--doubled"], "k0d")):
             job.run(*extra)
             tables["DRAW_HASHES.md"] = records.sha256(job.out / "manifest.sha256")
-            args = ["--arms", str(job.out), "--out", str(out), "--workers", "1",
-                    "--calibration", str(calibration), *extra]
+            common = ["--arms", str(job.out), "--calibration", str(calibration), *extra]
+            args = [*common, "--out", str(out), "--workers", "1"]
             assert score.main(args) == 0
             expected = _snapshot(out)
             results = records.load(out / "contrasts.json")
@@ -115,3 +116,6 @@ def test_score_and_double(monkeypatch, tmp_path, triple_lock):
                 (out / f"cells/{cfg}/measured/A2M/2017.json").unlink()
             assert score.main(args) == 0
             assert _snapshot(out) == expected
+            assert score_check.main([*common, "--scores", str(out), "--out", str(root / "check")]) == 0
+            rows = records.load(root / f"check/{cfg}.json")["comparisons"]
+            assert len(rows) > 10_000 and all(row["pass"] for row in rows)
