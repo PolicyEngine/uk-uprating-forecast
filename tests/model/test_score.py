@@ -275,6 +275,54 @@ def _run(job, out, *extra, calibration=None):
                        "--out", str(out), "--workers", "1", *extra])
 
 
+@pytest.fixture
+def score_dir(tmp_path):
+    """Discard all synthetic outputs at teardown (REGISTRATION.md, Outputs)."""
+    root = tmp_path / "scores"
+    root.mkdir()
+    try:
+        yield root
+    finally:
+        shutil.rmtree(root)
+
+
+@pytest.fixture
+def output(score_dir):
+    """Open a score directory with an empty schedule (REGISTRATION.md, Outputs)."""
+    current = {"inputs": {"digest": "invented"}, "code": {"digest": "test"}}
+    arms = SimpleNamespace(root=score_dir.parent / "arms", run="synthetic", provenance=current)
+    return score_dir, lambda: score._Output(score_dir, arms, current, "calibration", [], False)
+
+
+@pytest.mark.parametrize("claimed", [False, True])
+def test_refuse_unrelated_temporary(output, claimed):
+    """An unrelated file survives both a first start and a resume (Outputs)."""
+    root, start = output
+    if claimed:
+        start()
+    notes = root / "notes.tmp"
+    notes.write_bytes(b"keep")
+    if not claimed:
+        (root / f"{records.TEMP_PREFIX}interrupted.tmp").touch()
+    before = set(root.iterdir())
+    with pytest.raises(ValueError):
+        start()
+    assert notes.read_bytes() == b"keep"
+    assert set(root.iterdir()) == before
+
+
+def test_resume_removes_reserved_temporaries(output):
+    """Only interrupted record and marker writes are disposable (Outputs)."""
+    root, start = output
+    start()
+    partial = root / f"{records.TEMP_PREFIX}interrupted.tmp"
+    marker = root / "RUN.json.interrupted.tmp"
+    partial.touch()
+    marker.touch()
+    start()
+    assert not partial.exists() and not marker.exists()
+
+
 @pytest.mark.parametrize("fault", [
     "unregistered", "changed file", "incomplete", "missing record", "unlisted array",
     "changed source", "extra source", "missing source", "code digest", "digest",
@@ -357,6 +405,25 @@ def test_start_refused_before_outturns(stored, monkeypatch, tmp_path, fault):
                 path.write_bytes(raw)
         if out.exists():
             shutil.rmtree(out)
+
+
+@pytest.mark.parametrize("during_summaries", [False, True])
+def test_rejected_scores_cannot_resume(stored, score_dir, monkeypatch, during_summaries):
+    """Restoring the original inputs cannot rehabilitate rejected scores (Outputs)."""
+    _register(stored)
+    changed = copy.deepcopy(stored.provenance)
+    changed["inputs"]["digest"] = "changed outturns"
+    checks = iter([stored.provenance] * (2 if during_summaries else 1) + [changed])
+    monkeypatch.setattr(fit_arms, "_provenance", lambda: next(checks, stored.provenance))
+    with pytest.raises(ValueError, match="scoring inputs changed"):
+        _run(stored, score_dir)
+    row = records.load(score_dir / "cells/k0/measured/A0M/2017.json")
+    with pytest.raises(ValueError, match="fresh --out"):
+        _run(stored, score_dir)
+    assert not (score_dir / score.MANIFEST).exists()
+    assert all((score_dir / name).exists() == during_summaries for name in score.OUTPUTS)
+    assert records.load(score_dir / "REJECTED.json") == records.seal({
+        "run": row["run"], "identity": row["identity"], "reason": "scoring inputs changed"})
 
 
 def _job(stored, cfg, arm, origin, *pending):
@@ -598,6 +665,28 @@ def test_scores_use_each_configurations_vintage_and_cells(stored, monkeypatch):
                               combos.y_matrix("as_published", "measured"))
 
 
+def test_signal_cells_in_scores(stored):
+    """Keep CPI-only cells and whole paths, dropping uncovered horizons (Multiplicity)."""
+    origins = (2012, 2017)
+    cell = dict(energy=1, log=2, concentration=3, crps=[1, 2], inside_80=[True, True], mean=[2, 4])
+    rows = {o: {"cells": dict.fromkeys("1234", cell), "path": {"energy": 1},
+                "rule": {"origin_year": o, "target_years": list(range(o + 1, o + 5))}}
+            for o in origins}
+    arms = {"A0M", "S2", "S4"}
+    cells = defaultdict(dict, {("k0", t, arm): rows for t in TREATMENTS for arm in arms})
+    table = score._scores(cells, {"k0": arms}, score._masks())["k0"]["measured"]
+    s4 = table["S4"]["origins"]
+    assert {(o, h) for o, row in s4.items() for h in row["cells"]} == {
+        (str(o), h) for o in origins for h in ("1", "2")}
+    for o in origins:
+        assert s4[str(o)]["path"] == rows[o]["path"]
+        assert s4[str(o)]["rule"] == rows[o]["rule"]
+        assert set(table["A0M"]["origins"][str(o)]["cells"]) == set("1234")
+    first = (CELLS == (2012, 1)).all(axis=1)
+    assert np.isfinite(forecasts.signal_matrix("S2")[first]).tolist() == [[True, False]]
+    assert table["S2"]["origins"]["2012"]["cells"]["1"] == cell
+
+
 def test_check_uses_the_base_sets_error(monkeypatch):
     """The limit comes from set k0, or k0d after doubling (Monte Carlo check)."""
     limits = []
@@ -619,8 +708,22 @@ def test_family_keeps_a_signal_with_no_cells(monkeypatch):
     monkeypatch.setattr(uprating_model, "contrasts", fake, raising=False)
     table = {s: {m: {"cells": [] if s == "S4" else [m]} for m in ("energy", "log")} for s in SIGNALS}
     score._family(table, sorted(SIGNALS))
-    for metric, rows in zip(("energy", "log"), seen):
-        assert rows == {s: None if s == "S4" else {"cells": [metric], "holm": "x"} for s in SIGNALS}
+    assert seen == [{s: None if s == "S4" else {"cells": ["energy"], "holm": "x"} for s in SIGNALS}]
+    assert all("holm" not in rows["log"] for rows in table.values())
+
+
+def test_log_signal_outcomes_are_unadjusted(monkeypatch):
+    """The log check reports each seed set's raw outcome (Monte Carlo check)."""
+    monkeypatch.setattr(uprating_model, "contrasts", _Contrasts(), raising=False)
+    results = {}
+    for cfg in fit_arms.SETS:
+        table = {s: {m: {"cells": [[2017, 1, 2018, 1.0]], "subsets": {"test_b": dict(
+            statistic=1.0, se=0.2, reason=None, outcome=inference.VERDICTS[1])}}
+            for m in score.METRICS} for s in SIGNALS}
+        score._family(table, SIGNALS)
+        results[cfg] = {"measured": table}
+    check = score._check(results, fit_arms.SETS, "measured", "S2", "log", KAPPAS)
+    assert check["outcomes"] == [inference.VERDICTS[1]] * len(fit_arms.SETS)
 
 
 def test_arm_with_no_fit_is_dropped(monkeypatch):
@@ -655,14 +758,18 @@ def test_forward_labels(monkeypatch, cfg):
     expected = {None: (None, None), "k0": (2, "inconclusive"), "k0d": (0, "A2M")}[cfg]
     for suffix in years:
         row = result["A0M" + suffix]
+        assert "cfg" not in row
         if suffix == "-s14":
-            assert row["cfg"] == "k0-s14" and row["verdict"] is row["supported"] is None
+            assert row["verdict_cfg"] == row["draws_cfg"] == "k0-s14"
+            assert row["verdict"] is row["supported"] is None
             continue
-        assert (row["cfg"], row["supported"]) == (cfg, expected[1]) and row["pair"] == "primary"
+        assert (row["verdict_cfg"], row["draws_cfg"]) == (cfg, "fwd")
+        assert row["supported"] == expected[1] and row["pair"] == "primary"
         assert row["verdict"] == (None if cfg is None else inference.VERDICTS[expected[0]])
         assert row["verdict_bearing"] == (suffix != "-by_target_year")
         annual = result["A0" + suffix]
-        assert (annual["cfg"], annual["supported"], annual["pair"]) == ("k0", "A0", "secondary")
+        assert (annual["verdict_cfg"], annual["draws_cfg"]) == ("k0", "fwd")
+        assert (annual["supported"], annual["pair"]) == ("A0", "secondary")
     assert result["A0-s14"] == {"reason": "forward fit failed the convergence gate"}
 
 
@@ -718,12 +825,18 @@ def _check_contrasts(job, results):
                     assert {k: v["kappa"] for k, v in row["subsets"].items()} == (
                         KAPPAS if special else dict.fromkeys(KAPPAS, KAPPAS["test_b"]))
                     assert ("holm" in row) == (
-                        kind == "signal" and treatment == "measured" and not sensitivity)
+                        metric == "energy" and kind == "signal" and treatment == "measured"
+                        and not sensitivity)
                     label = labels[kind][TREATMENTS.index(treatment)]
                     if sensitivity or name not in definitions:
                         label = "sensitivity"
                     elif cfg not in ("k0", "k0d") and kind != "beside":
                         label = "seed set for the Monte Carlo check"
+                    assert row["score_role"] == ("primary" if metric == "energy" else "secondary")
+                    if metric == "log":
+                        label = {"primary": "primary contrast, secondary score",
+                                 "Holm-adjusted signal": "signal, secondary score, unadjusted"}.get(
+                                     label, label + ", secondary score")
                     assert row["label"] == label
                     mask = np.ones(52, bool)
                     if name not in definitions:

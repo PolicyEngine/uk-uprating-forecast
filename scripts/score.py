@@ -46,6 +46,7 @@ SCORING_ONLY = {
     "src/uprating_model/contrasts.py", "src/uprating_model/score_reference.py",
 }
 MANIFEST = "manifest.sha256"
+REJECTED = "REJECTED.json"
 OUTPUTS = ("scores.json", "beta.json", "contrasts.json", "forward.json", "provenance.json")
 TREATMENTS = ("measured", "suspended")
 VARIABLES = ("cpi", "earnings")
@@ -382,7 +383,12 @@ class _Output:
                              scoring_code=current["code"]["digest"])
         for name in (runs.LOCK, runs.MARKER):
             _inside(root, name)
+        if root.exists() and not (root / runs.MARKER).exists():
+            if any(p.name != runs.LOCK and not records.is_temporary(p) for p in root.iterdir()):
+                raise ValueError("unclaimed score directory is not empty, use a fresh --out")
         self.run = runs.claim(root, "score", dict(current, conditioning=self.identity), ROOT)
+        if _inside(root, REJECTED).exists():
+            raise ValueError("scoring inputs changed during this run, use a fresh --out")
         self.header = {"run": self.run, "identity": self.identity}
         self.cells = defaultdict(dict)
         self.paths = {}
@@ -398,12 +404,14 @@ class _Output:
         for path in root.rglob("*"):
             if path.is_symlink():
                 raise ValueError("symlink in score output")
-            if not path.is_file() or path.name in (runs.LOCK, MANIFEST):
+            name = path.relative_to(root).as_posix()
+            if not path.is_file() or name in (runs.LOCK, MANIFEST, REJECTED):
                 continue
-            if path.suffix == ".tmp":
+            if records.is_temporary(path):
                 path.unlink()
                 continue
-            name = path.relative_to(root).as_posix()
+            if name != runs.MARKER and name not in OUTPUTS and name not in self.paths:
+                raise ValueError(f"unexpected file in score output: {name}")
             raw = path.read_bytes()
             files[name] = hashlib.sha256(raw).hexdigest()
             if name == runs.MARKER:
@@ -584,6 +592,10 @@ def _arm_summary(rows, mask, y, references, suspended):
         origins = np.unique(CELLS[SUBSETS[test], 0])
         selected = [rows[o]["rule"] for o in origins if o in rows]
         summaries[test] = cell_scores.rule_summary(selected, suspended, len(origins))
+    by_origin = {str(o): {"cells": {}, "path": row["path"], "rule": row["rule"]}
+                 for o, row in rows.items()}
+    for o, h in CELLS[keep]:
+        by_origin[str(o)]["cells"][str(h)] = rows[o]["cells"][str(h)]
     return {
         "means": {field: _target_mean(_values(rows, field), mask) for field in METRICS},
         "crps": {v: _average(crps[keep, k]) for k, v in enumerate(VARIABLES)},
@@ -593,8 +605,7 @@ def _arm_summary(rows, mask, y, references, suspended):
                            "median": float(np.median(concentration))} if len(concentration) else
                           {"minimum": None, "median": None, "reason": "no scored cells"}),
         "rmse": rmse, "rule_summary": summaries,
-        "origins": {str(o): {key: row[key] for key in ("cells", "path", "rule")}
-                    for o, row in rows.items()},
+        "origins": by_origin,
         "scored": CELLS[keep].tolist(),
     }
 
@@ -733,6 +744,10 @@ def _comparison(cfg, changed, t, name, definition, cells, masks, kappas):
         label = "seed set for the Monte Carlo check"
     if sensitivity:
         label = "sensitivity"
+    log_label = {
+        "primary": "primary contrast, secondary score",
+        "Holm-adjusted signal": "signal, secondary score, unadjusted",
+    }.get(label, label + ", secondary score")
     result = {}
     for metric in METRICS:
         left = _values(cells[a, t, arm], metric)
@@ -740,7 +755,9 @@ def _comparison(cfg, changed, t, name, definition, cells, masks, kappas):
         delta = left - right
         paired = mask & np.isfinite(delta)
         row = contrasts.contrast(delta, mask, _kappas(kappas, cfg, t, name, metric))
-        row.update(label=label, verdict_bearing=False, sentence=None,
+        row.update(label=label if metric == "energy" else log_label,
+                   score_role="primary" if metric == "energy" else "secondary",
+                   verdict_bearing=False, sentence=None,
                    arm=_source(a, arm, left, paired),
                    comparator=_source(b, comparator, right, paired),
                    registered=CELLS[mask].tolist(),
@@ -753,15 +770,14 @@ def _comparison(cfg, changed, t, name, definition, cells, masks, kappas):
 
 
 def _family(table, names):
-    """Keep unavailable signals in each measured family (REGISTRATION.md, Multiplicity)."""
+    """Keep unavailable signals in the measured energy family (REGISTRATION.md, Multiplicity)."""
     from uprating_model import contrasts
 
-    for metric in METRICS:
-        rows = {s: table[s][metric] for s in names}
-        adjusted = contrasts.signal_family({s: row if row["cells"] else None
-                                            for s, row in rows.items()})
-        for s, row in rows.items():
-            row["holm"] = adjusted[s]
+    rows = {s: table[s]["energy"] for s in names}
+    adjusted = contrasts.signal_family({s: row if row["cells"] else None
+                                        for s, row in rows.items()})
+    for s, row in rows.items():
+        row["holm"] = adjusted[s]
 
 
 def _comparisons(cells, schedule, masks, kappas):
@@ -812,8 +828,9 @@ def _check(results, sets, t, name, metric, kappas):
         check = dict(sd=None, limit=None, exceeded=None, reason=reason)
     else:
         check = contrasts.monte_carlo_check(values, stats[0]["se"])
+    # The check covers the primary energy contrast and unadjusted log scores.
     return dict(**check, cells=CELLS[common].tolist(), statistics=values, sets=list(sets),
-                outcomes=[row.get("holm", row)["subsets"]["test_b"]["outcome"] for row in rows])
+                outcomes=[row["subsets"]["test_b"]["outcome"] for row in rows])
 
 
 def _monte_carlo(results, kappas, doubled):
@@ -911,7 +928,8 @@ def _forward(arms, results):
             result[key] = {
                 "summary": cell_scores.forward_summary(pairs, years), "years": years,
                 "label": "sensitivity" if latest or suffix == "-by_target_year" else label,
-                "pair": label, "contrast": contrast, "cfg": cfg, "verdict": verdict,
+                "pair": label, "contrast": contrast, "verdict_cfg": cfg,
+                "draws_cfg": "k0-s14" if latest else "fwd", "verdict": verdict,
                 "outcome": stat["outcome"], "verdict_bearing": suffix in ("", "-primary"),
                 "reason": "latest-vintage sensitivity" if latest else stat["reason"],
                 "supported": supported, "pairs_sha256": arms.rows[name]["pairs_sha256"],
@@ -977,6 +995,19 @@ def _provenance(arms, current, fits, power):
     }
 
 
+def _check_inputs(out, current, arms, calibration):
+    """Block reuse of records if the scoring inputs cannot be verified (Outputs)."""
+    reason = "scoring inputs changed"
+    try:
+        if (runs.identity(fit_arms._provenance()) != runs.identity(current)
+                or records.sha256(_inside(arms.root, MANIFEST)) != arms.digest
+                or records.sha256(calibration) != out.identity["calibration"]):
+            raise ValueError(reason)
+    except Exception:
+        records.write(_inside(out.root, REJECTED), {**out.header, "reason": reason})
+        raise
+
+
 def _run(args):
     """Complete every start check before requesting any scoring outturn (REGISTRATION.md, Outputs)."""
     started = time.monotonic()
@@ -995,6 +1026,7 @@ def _run(args):
     out = _Output(args.out.resolve(), arms, current, calibration, jobs, args.doubled)
     if not out.complete:
         _dispatch(out, current, args.workers)
+        _check_inputs(out, current, arms, args.calibration)
         schedule = defaultdict(set)
         for item in (*fits, *shifts):
             if not isinstance(item, configs.Fit) or not item.forward:
@@ -1006,10 +1038,7 @@ def _run(args):
                               masks, kappas, args.doubled)
         out.summary("forward.json", _forward, arms, results)
         out.summary("provenance.json", _provenance, arms, current, fits, power)
-        if (runs.identity(fit_arms._provenance()) != runs.identity(current)
-                or records.sha256(_inside(arms.root, MANIFEST)) != arms.digest
-                or records.sha256(args.calibration) != calibration):
-            raise ValueError("scoring inputs changed")
+        _check_inputs(out, current, arms, args.calibration)
         out.finish()
     print(f"jobs={len(out.pending)} records={len(out.paths)} seconds={time.monotonic() - started:.3f}")
     return 0
