@@ -956,6 +956,14 @@ def test_no_local_names_in_records(job, monkeypatch):
     assert not job.out.exists()
 
 
+def test_a_short_host_name_does_not_stop_a_run(monkeypatch):
+    """Let a laptop change networks between two starts (REGISTRATION.md, On failure)."""
+    monkeypatch.setattr(runner.platform, "node", lambda: "Mac")
+    runner._public({"platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O", "code": {"built": "Machine"}})
+    with pytest.raises(ValueError, match="local path or host"):
+        runner._public({"built": "on Mac, locally"})
+
+
 @pytest.mark.parametrize("missing", ["fit", "module", "S2", "S3", "S4", "september", "outturn",
                                      "OBR", "autumn", "paths", "forecast_weights",
                                      "gaussian_components", "error_covariance"])

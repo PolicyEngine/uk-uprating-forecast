@@ -19,6 +19,7 @@ import io
 import json
 import multiprocessing
 import platform
+import re
 import subprocess
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -77,9 +78,14 @@ def _provenance():
 
 
 def _public(record):
-    """Refuse a local path or host name before it reaches a record (REGISTRATION.md, Outputs)."""
+    """Refuse a local path or host name before it reaches a record (REGISTRATION.md, Outputs).
+
+    A host can be called "Mac" on one network, so match it only as a whole name: the
+    platform string ends in "Mach-O".
+    """
     text = json.dumps(record)
-    if '"/' in text or any(name in text for name in (str(Path.home()), platform.node()) if name):
+    host = rf"(?<!\w){re.escape(platform.node() or str(Path.home()))}(?!\w)"
+    if '"/' in text or str(Path.home()) in text or re.search(host, text):
         raise ValueError("a record names a local path or host")
 
 

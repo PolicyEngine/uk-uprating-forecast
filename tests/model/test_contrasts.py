@@ -63,7 +63,7 @@ _WORDING = {
         f"than the spread of {_MONTHLY}.",
         f"With both centred on the OBR's projection, B1's spread, {_REFIT}, scored worse "
         f"than the spread of {_MONTHLY}.",
-        "This record can't tell whether with both centred on the OBR's projection, B1's "
+        "This record can't tell whether, with both centred on the OBR's projection, B1's "
         f"spread, {_REFIT}, scored better or worse than the spread of {_MONTHLY}.",
     ),
     "S1": (

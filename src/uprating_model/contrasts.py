@@ -262,7 +262,9 @@ def _wording(name, outcome):
         if outcome == VERDICTS[2]:
             if not subject.startswith("B1"):
                 subject = subject[0].lower() + subject[1:]
-            return f"This record can't tell whether {subject} scored better or worse than {comparator}"
+            # An opening "with both centred ..." is an aside, so it needs a comma before it too.
+            whether = "whether," if subject.startswith("with ") else "whether"
+            return f"This record can't tell {whether} {subject} scored better or worse than {comparator}"
         direction = "better" if outcome == VERDICTS[0] else "worse"
         return f"{subject} scored {direction} than {comparator}"
 
