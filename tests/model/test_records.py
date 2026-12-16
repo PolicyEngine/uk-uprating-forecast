@@ -1,6 +1,7 @@
 """Checkpoint integrity and publication (REGISTRATION.md, Outputs and On failure)."""
 
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -110,3 +111,42 @@ def test_interrupted_replace(tmp_path, monkeypatch, name, write, value):
         write(path, value)
     assert path.read_bytes() == b"previous"
     assert list(tmp_path.iterdir()) == [path]
+
+
+def test_temporaries_carry_a_reserved_name(tmp_path, monkeypatch):
+    """Cleanup may remove only what a killed write of ours left (REGISTRATION.md, On failure)."""
+    seen = []
+    replace = Path.replace
+
+    def rename(temp, target):
+        seen.append(temp.name)
+        return replace(temp, target)
+
+    monkeypatch.setattr(Path, "replace", rename)
+    records.write(tmp_path / "a.json", {"passed": True})
+    records.write_array(tmp_path / "a.npy", np.zeros(2))
+    assert len(seen) == 2 and all(records.is_temporary(name) for name in seen)
+    for name in ("notes.tmp", "tmpabc.tmp", "a.json", ".partial-x.json", "RUN.json.tmp",
+                 "x/RUN.json.abc.txt"):
+        assert not records.is_temporary(tmp_path / name)
+    assert records.is_temporary(tmp_path / "RUN.json.abc123.tmp")
+    assert records.is_temporary(tmp_path / f"{records.TEMP_PREFIX}abc.tmp")
+
+
+def test_returned_hashes_describe_the_bytes_written(tmp_path, monkeypatch):
+    """A file swapped just after the rename must not lend the record its hash (Outputs)."""
+    replace = Path.replace
+
+    def swap(temp, target):
+        result = replace(temp, target)
+        Path(target).write_bytes(b"swapped")
+        return result
+
+    monkeypatch.setattr(Path, "replace", swap)
+    array = np.arange(4.0)
+    buffer = io.BytesIO()
+    np.save(buffer, array, allow_pickle=False)
+    assert records.write_array(tmp_path / "a.npy", array) == hashlib.sha256(buffer.getvalue()).hexdigest()
+    sealed, digest = records.write_sealed(tmp_path / "a.json", {"passed": True})
+    text = json.dumps(sealed, sort_keys=True, indent=1, allow_nan=False) + "\n"
+    assert digest == hashlib.sha256(text.encode()).hexdigest() != records.sha256(tmp_path / "a.json")
