@@ -22,9 +22,10 @@ import platform
 import re
 import subprocess
 from collections import Counter, defaultdict
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import replace
 from pathlib import Path
+from queue import SimpleQueue
 
 import numpy as np
 
@@ -46,12 +47,15 @@ TRUNCATED = ("k0-s12", "k0d-s12")  # Reported beside every verdict, so it double
 ORIGINAL = {cfg + "d": cfg for cfg in SETS}
 MAPPINGS = ("primary", "by_target_year")
 FORWARD_SHA256 = "e654b7d4be69b2f52f5a50390a750153e0ededb9427c527bc52322bd5870d2fe"
+FORWARD_RECORD_SHA256 = "529f48b5d2ed0477a02a871f96796c0e79261069179c008bf224b46a08f62aaa"
 IMPORTED = configs.Fit("fwd", "A0M", "A0M", origins=(2026,))
 SIGNAL_FILES = {
     "S2": ("dates/selections.csv", "compiled/s2_hmt_averages.csv"),
     "S3": ("compiled/s3_forwards.csv", "compiled/s3_wedge.csv"),
     "S4": ("compiled/s4_cpi.csv", "compiled/s4_awe.csv"),
 }
+# CPI cells by horizon for the alternative forward windows (data/SIGNAL_FAMILY.md).
+S3_COVERAGE = {"eight_month": {2: 8, 3: 12, 4: 13}, "september": {3: 10, 4: 13}}
 
 
 def _provenance():
@@ -80,12 +84,19 @@ def _provenance():
 def _public(record):
     """Refuse a local path or host name before it reaches a record (REGISTRATION.md, Outputs).
 
-    A host can be called "Mac" on one network, so match it only as a whole name: the
-    platform string ends in "Mach-O".
+    Platform and library names can match a host. Still check their paths.
     """
-    text = json.dumps(record)
+    def without_build(value):
+        if isinstance(value, dict):
+            return {k: without_build(v) for k, v in value.items()
+                    if k not in ("platform", "blas", "lapack")}
+        if isinstance(value, (list, tuple)):
+            return [without_build(v) for v in value]
+        return value
+
+    text = json.dumps(record, ensure_ascii=False)
     host = rf"(?<!\w){re.escape(platform.node() or str(Path.home()))}(?!\w)"
-    if '"/' in text or str(Path.home()) in text or re.search(host, text):
+    if '"/' in text or str(Path.home()) in text or re.search(host, json.dumps(without_build(record), ensure_ascii=False)):
         raise ValueError("a record names a local path or host")
 
 
@@ -117,12 +128,33 @@ def _code_files():
             for folder in ("src", "scripts") for path in sorted((ROOT / folder).rglob("*.py"))}
 
 
-class _Inputs:
-    """Every input of a run, read once before the first fit (REGISTRATION.md, On failure).
+def _check_coverage(matrices, forward):
+    """Check finite cells against the fixed family (REGISTRATION.md, Signals and Sensitivities)."""
+    family = inputs._index(ROOT / "data/signal_family.csv",
+                           lambda r: (r["signal"], int(r["origin"]), int(r["h"])))
+    for (source, variant), matrix in matrices.items():
+        finite = np.isfinite(matrix)
+        valid = finite.shape == (len(CELLS), 2)
+        if valid and source == "OBR":
+            valid = finite.all()
+        elif valid and source == "S3" and variant in S3_COVERAGE:
+            counts = Counter(CELLS[finite[:, 0], 1])
+            valid = not finite[:, 1].any() and counts == S3_COVERAGE[variant]
+        elif valid:
+            rows = (family.get((source, origin, h), {}) for origin, h in CELLS)
+            expected = [(r.get("cpi") == "1", r.get("earnings") == "1") for r in rows]
+            valid = np.array_equal(finite, expected)
+        if not valid:
+            raise ValueError(f"wrong forecast coverage for {source} variant {variant}")
+    if forward.shape != (4, 2) or not np.isfinite(forward).all():
+        raise ValueError("wrong forecast coverage for OBR forward")
 
-    main checks the files against the claim before and after this, and every later phase
-    uses these copies alone. A file edited during the run therefore cannot reach a record
-    that names the claimed file.
+
+class _Inputs:
+    """Collect inputs before the first fit (REGISTRATION.md, On failure).
+
+    B1's file inventory comes from a second read of the same files as its likelihood.
+    Later phases use the copies held here.
     """
 
     def __init__(self, store, fits, shifts, combos, forecasts):
@@ -130,9 +162,6 @@ class _Inputs:
         vintages = {}
         for fit in fits:
             vintages[fit.cfg, fit.arm] = fit.vintage
-            if fit.s == 24:
-                for name in ("paths", "forecast_weights", "gaussian_components", "error_covariance"):
-                    getattr(_route(fit), name)
             for origin in fit.origins:
                 name = _name("fits", fit, origin)
                 data = configs.data(fit, origin)
@@ -146,6 +175,7 @@ class _Inputs:
             for source, variant in {(job.source, job.variant) for job in shifts} - {("OBR", None)}}
         self.matrices["OBR", None] = _frozen(forecasts.obr_matrix())
         self.forward = _frozen(forecasts.obr_forward())
+        _check_coverage(self.matrices, self.forward)
         targets = {(vintages[job.base_cfg, job.base], job.treatment) for job in shifts}
         # The forward weights learn from k0's forecasts on the measured outturns.
         targets.update((vintages["k0", fit.arm], "measured") for fit in fits if fit.cfg == "fwd")
@@ -173,7 +203,10 @@ def _forecast_inputs(store, source):
 def _forward_fit(directory):
     """Verify the existing A0M pool (REGISTRATION.md, Forward distributions)."""
     path = directory / "forward-A0M.npy"
-    row = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    raw = path.with_suffix(".json").read_bytes()
+    if hashlib.sha256(raw).hexdigest() != FORWARD_RECORD_SHA256:
+        raise ValueError("wrong A0M forward record SHA-256")
+    row = json.loads(raw)
     if row.get("seed") != IMPORTED.seed(2026):
         raise ValueError("wrong A0M forward seed")
     if row.get("parameters") != list(params.names("A0M")):
@@ -195,14 +228,18 @@ def _forward_fit(directory):
     draws = np.load(io.BytesIO(raw), allow_pickle=False)
     if draws.ndim != 3 or draws.shape[0] != 4 or draws.shape[2] != len(row["parameters"]):
         raise ValueError("wrong A0M forward layout")
+    if (row.get("chains") != draws.shape[0] or type(row.get("thin")) is not int
+            or row["thin"] < 1 or row.get("kept") != draws.shape[1] * row["thin"]):
+        raise ValueError("wrong A0M forward counts")
     count = len(diagnostics.retained(draws, "A0M")[0])
     if not count or row.get("retained") != count:
         raise ValueError("wrong A0M forward retained count")
+    # Check the imported fields before adding the runner's own "arm" key.
+    _public(row)
     row.pop("s1993", None)
     row.update(original_provenance=row.pop("provenance"), original_run=row.pop("run"),
                cfg="fwd", arm="A0M", origin=2026, **_settings(IMPORTED))
     _explain_undefined(row)
-    _public(row)
     return row, draws
 
 
@@ -225,20 +262,26 @@ class _Store:
         self.provenance = provenance
         for name in (runs.LOCK, runs.MARKER):
             self.path(name)
-        self.run = runs.claim(self.out, "arms", provenance, ROOT)
         marker = self.out / runs.MARKER
+        if self.out.exists() and not marker.exists():
+            for path in self.out.iterdir():
+                if path.name != runs.LOCK and not records.is_temporary(path):
+                    raise ValueError(f"unexpected file before claim: {path.name}")
+        self.run = runs.claim(self.out, "arms", provenance, ROOT)
+        self.hashes = {runs.MARKER: records.sha256(marker)}
         if marker.stat().st_mode & 0o777 != 0o644:
             marker.chmod(0o644)
         self.rows = {}
         self.summary = {}
-        self.hashes = {}
         for path in list(self.out.rglob("*")):
             if path.is_symlink():
                 raise ValueError(f"symlink or path outside --out: {path.relative_to(self.out)}")
-            if path.suffix == ".tmp":
+            if path.is_file() and records.is_temporary(path):
                 # Left by a write that was killed. The claim's lock excludes a live writer.
                 path.unlink()
                 continue
+            if path.suffix == ".tmp":
+                raise ValueError(f"unexpected file: {path.relative_to(self.out)}")
             if path.suffix != ".json" or path == marker:
                 continue
             filename = path.relative_to(self.out).as_posix()
@@ -289,7 +332,8 @@ class _Store:
         hashes = {field + "_sha256": self.hashes[path] for field, path in files.items()}
         if any(key in row and row[key] != digest for key, digest in hashes.items()):
             raise ValueError(f"copied array checksum mismatch in {name}")
-        self.rows[name] = records.write(self.path(name + ".json"), {
+        filename = name + ".json"
+        self.rows[name], self.hashes[filename] = records.write_sealed(self.path(filename), {
             **row, **hashes, "run": self.run, "provenance": self.provenance})
 
     def array(self, name, field):
@@ -300,16 +344,29 @@ class _Store:
             raise ValueError(f"array checksum mismatch in {filename}")
         return np.load(io.BytesIO(raw), allow_pickle=False)
 
+    def _verify_files(self):
+        """Check the exact set of saved files before publication (REGISTRATION.md, Outputs)."""
+        missing = set(self.hashes)
+        for path in self.out.rglob("*"):
+            name = path.relative_to(self.out).as_posix()
+            if path.is_symlink():
+                raise ValueError(f"symlink under --out: {name}")
+            if not path.is_file() or name in ("manifest.sha256", runs.LOCK):
+                continue
+            if name not in self.hashes:
+                raise ValueError(f"unexpected file: {name}")
+            if records.sha256(path) != self.hashes[name]:
+                raise ValueError(f"checksum mismatch in {name}")
+            missing.remove(name)
+        if missing:
+            raise ValueError(f"missing file: {min(missing)}")
+
     def manifest(self):
         """Reuse all verified file digests, including on resume (REGISTRATION.md, Outputs)."""
+        self._verify_files()
         manifest = self.path("manifest.sha256")
-        for path in self.out.rglob("*"):
-            if path.is_file() and path not in (manifest, self.out / runs.LOCK):
-                name = path.relative_to(self.out).as_posix()
-                if name not in self.hashes:
-                    self.hashes[name] = records.sha256(self.path(name))
         text = "".join(f"{digest}  ./{name}\n" for name, digest in sorted(self.hashes.items()))
-        if not manifest.exists() or manifest.read_text(encoding="utf-8") != text:
+        if not manifest.exists() or manifest.read_bytes() != text.encode():
             records.write_text(manifest, text)
         return hashlib.sha256(text.encode()).hexdigest()
 
@@ -318,10 +375,7 @@ class _Store:
         if not set(stages).issubset(self.summary.get("stages", ())):
             return False
         if len(self.rows) == len(self.summary["records"]):
-            manifest = self.path("manifest.sha256")
-            summary_line = self.hashes["arms.json"] + "  ./arms.json\n"
-            if not manifest.exists() or summary_line not in manifest.read_text(encoding="utf-8"):
-                self.manifest()
+            self.manifest()
         return True
 
     def finish(self, stages, code_files):
@@ -330,20 +384,17 @@ class _Store:
         complete = {"core", "sensitivities"}.issubset(stages)
         if complete:
             _check_inventory(self, *_plan("all")[:2])
-        for filename, digest in self.hashes.items():
-            if filename != "arms.json" and records.sha256(self.path(filename)) != digest:
-                raise ValueError(f"checksum mismatch in {filename}")
+        self._verify_files()
         failed = [name for name, row in sorted(self.rows.items())
                   if name.startswith("fits/") and not row["passed"]]
         counts = Counter(name.split("/")[0] for name in self.rows)
         index = {name + ".json": row["sha256"] for name, row in self.rows.items()}
         if self.summary.get("records") != index or self.summary.get("stages") != stages:
-            self.summary = records.write(self.path("arms.json"), {
+            self.summary, self.hashes["arms.json"] = records.write_sealed(self.path("arms.json"), {
                 "run": self.run, "provenance": self.provenance, "stages": stages,
                 "complete": complete, "not_tested": configs.NOT_TESTED,
                 "counts": dict(counts), "failed_fits": failed, "records": index,
                 "code_files": code_files})
-            self.hashes.pop("arms.json", None)
         print(f"{len(index)} records, {len(failed)} failed fits, manifest {self.manifest()}")
 
 
@@ -478,24 +529,43 @@ def _fits(store, fits, workers, given):
         initializer=env.check_worker,
         initargs=(str(ROOT), provenance["code"]["digest"], provenance["inputs"]["digest"]),
     ) as executor:
-        pending = {}
+        pending, failed = {}, []
+        completed = SimpleQueue()
+
+        def done(future):
+            if not future.cancelled() and future.exception() is not None:
+                failed.append(future)
+            completed.put(future)
+
+        def check_failure():
+            if failed:
+                failed[0].result()
 
         def collect():
             # Refill one slot at a time so a longer rerun cannot stall the other workers.
-            future = next(iter(as_completed(pending)))
+            future = completed.get()
+            check_failure()
             name, key, fit = pending.pop(future)
             result = future.result()
             if result["seed"] != key["seed"]:
                 raise ValueError(f"wrong fit seed for {name}")
-            store.save(name, {**key, **_fit_record(fit, result)}, draws=result["draws"])
+            row = {**key, **_fit_record(fit, result)}
+            check_failure()
+            try:
+                store.save(name, row, draws=result["draws"])
+            finally:
+                # A worker may have failed before a later write error.
+                check_failure()
 
         try:
             for name, key, fit, kept, reruns in _fit_jobs(store, fits):
                 key["input_sha256"] = given.files[name]
+                check_failure()
                 future = executor.submit(
                     arms.fit, fit.model, given.data[name], key["seed"], adapt=arms.ADAPT, kept=kept,
                     thin=arms.THIN, priors=fit.priors, nu_fixed=fit.nu_fixed, reruns=reruns)
                 pending[future] = name, key, fit
+                future.add_done_callback(done)
                 # A fit still waiting when one fails would start anyway, so none may wait.
                 if len(pending) == workers:
                     collect()
@@ -714,6 +784,37 @@ def _forward(store, fits, combos, given):
         del pairs, z_beta
 
 
+def _check_callables(fits, shifts, combos, forecasts):
+    """Resolve the selected plan before claiming any output (REGISTRATION.md, Forecast draws)."""
+    def require(module, label, *names):
+        for name in names:
+            if not callable(getattr(module, name, None)):
+                raise ValueError(f"missing callable {label}.{name}")
+
+    require(forecasts, "forecasts", "obr_matrix", "obr_forward")
+    if any(job.source != "OBR" for job in shifts):
+        require(forecasts, "forecasts", "signal_matrix")
+    if shifts or any(fit.cfg == "fwd" for fit in fits):
+        require(combos, "combos", "y_matrix")
+    if shifts:
+        require(combos, "combos", "learn", "shift")
+    if any(job.kind == "truncated" for job in shifts):
+        require(combos, "combos", "truncated")
+    if any(fit.cfg == "fwd" for fit in fits):
+        require(combos, "combos", "forward")
+    if any(fit.forward for fit in fits):
+        require(generator, "generator", "forward")
+    if any(not fit.forward for fit in fits):
+        require(generator, "generator", "crn")
+    if any(not fit.forward and fit.s != 24 for fit in fits):
+        require(generator, "generator", "paths", "forecast_weights")
+    if any(fit.s == 24 for fit in fits):
+        from uprating_model import one_reading
+
+        require(one_reading, "one_reading", "paths", "forecast_weights",
+                "gaussian_components", "error_covariance")
+
+
 def main(argv=None):
     """Verify identity before any work, and publish completed phases (REGISTRATION.md, Outputs)."""
     parser = argparse.ArgumentParser(description=__doc__)
@@ -734,6 +835,9 @@ def main(argv=None):
     provenance = _provenance()
     _public(provenance)
     fits, shifts, stages = _plan(args.stage, args.doubled)
+    from uprating_model import combos, forecasts
+
+    _check_callables(fits, shifts, combos, forecasts)
     imported = _name("fits", IMPORTED, 2026)
     external = None
     if "core" in stages and not (args.out / (imported + ".json")).exists():
@@ -751,8 +855,6 @@ def main(argv=None):
     if store.resume(stages):
         _check_inventory(store, fits, shifts)
         return 0
-
-    from uprating_model import combos, forecasts
 
     seeds.assert_unique(seeds.all_registered())
     given = _Inputs(store, fits, shifts, combos, forecasts)

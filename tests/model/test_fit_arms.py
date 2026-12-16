@@ -3,9 +3,10 @@
 import ast
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -15,6 +16,7 @@ import pytest
 
 import uprating_model
 from scripts import fit_arms as runner
+from tests.model import synthetic_run
 from uprating_model import (
     arms, combos, configs, diagnostics, env, generator, inputs, params, records, runs, sbc, seeds,
 )
@@ -23,7 +25,7 @@ from uprating_model.inference import CELLS
 _fit = arms.fit
 _check_worker = env.check_worker
 _crn = generator.crn
-_CODES = {"A0": 0, "A0M": 1, "A1prime": 3, "S5": 4}
+_CODES = {"A0": 0, "A0M": 1, "A1": 2, "A1prime": 3, "S5": 4}
 
 
 def _worker(root, code, data):
@@ -82,12 +84,10 @@ def _streams(origin, k):
 def _interfaces(log):
     """Fake the forecast and combination interfaces (REGISTRATION.md, A2, A2M)."""
     obr = np.arange(104, dtype=np.float64).reshape(52, 2) / 10
+    masks = synthetic_run._masks()
 
     def signal(name, variant=None):
-        assert name == "S3" and variant == "wedge_2011"
-        result = obr.copy()
-        result[:, 1] = np.nan
-        return result
+        return np.where(masks[name, variant], obr, np.nan)
 
     def outturns(vintage, treatment):
         assert vintage == "as_published"
@@ -193,12 +193,15 @@ def job(tmp_path, monkeypatch):
     diag = {name: dict(rhat=1., ess_bulk=2000, ess_tail=1500) for name in params.names("A0M")}
     runs.write(path.with_suffix(".json"), dict(
         passed=True, usable=True, draws_sha256=digest, seed=seeds.arm_fit(2026, "A0M", 0),
-        retained=7, parameters=params.names("A0M"), diagnostics=diag, accept=[.25] * 4,
+        chains=4, kept=80, thin=40, retained=7, parameters=params.names("A0M"),
+        diagnostics=diag, accept=[.25] * 4,
         provenance={"code": {"commit": "earlier"}}, run="original"))
     monkeypatch.setattr(runner, "FORWARD_SHA256", digest)
+    monkeypatch.setattr(runner, "FORWARD_RECORD_SHA256", records.sha256(path.with_suffix(".json")))
     args = ["--workers", "2", "--a0m-forward", str(directory), "--out", str(out)]
-    return SimpleNamespace(out=out, external=path, args=args, log=log, provenance=provenance,
-                           combos=combos, forecasts=forecasts)
+    yield SimpleNamespace(out=out, external=path, args=args, log=log, provenance=provenance,
+                          combos=combos, forecasts=forecasts)
+    shutil.rmtree(tmp_path)
 
 
 def _verify(out):
@@ -293,9 +296,11 @@ def test_five_phases_spawn(job, monkeypatch):
 def test_resume_and_completion_order(job, monkeypatch):
     """A new completion order must reproduce every published byte (REGISTRATION.md, Outputs)."""
     other = job.out.with_name("other")
-    for out, order in ((job.out, iter), (other, reversed)):
-        monkeypatch.setattr(runner, "as_completed", lambda pending: order(list(pending)))
-        runner.main([*job.args[:-1], str(out)])
+    runner.main(job.args)
+    # The fixture pool has a single worker, so reversing submissions reverses completion.
+    jobs = runner._fit_jobs
+    monkeypatch.setattr(runner, "_fit_jobs", lambda *args: reversed(list(jobs(*args))))
+    runner.main([*job.args[:-1], str(other)])
     manifest = (job.out / "manifest.sha256").read_bytes()
     assert manifest == (other / "manifest.sha256").read_bytes()
 
@@ -303,10 +308,10 @@ def test_resume_and_completion_order(job, monkeypatch):
         pytest.fail("recomputed a sealed result")
 
     for module, functions in ((runner, ("_fits", "_paths", "_combinations", "_forward", "_forward_fit")),
-                              (runner._Store, ("array", "finish", "manifest")),
+                              (runner._Store, ("array", "finish")),
                               (configs, ("data",)), (generator, ("crn", "paths", "forward")),
                               (job.combos, ("learn", "shift", "forward", "y_matrix")),
-                              (records, ("write_array", "write"))):
+                              (records, ("write_array", "write_sealed", "write_text"))):
         for function in functions:
             monkeypatch.setattr(module, function, unexpected)
     checked = []
@@ -319,7 +324,7 @@ def test_resume_and_completion_order(job, monkeypatch):
 
     monkeypatch.setattr(records, "sha256", track)
     assert runner.main(["--out", str(job.out)]) == 0
-    assert sorted(checked) == sorted(job.out.rglob("*.npy"))
+    assert sorted(checked) == sorted(list(job.out.rglob("*.npy")) * 2)
     assert manifest == (job.out / "manifest.sha256").read_bytes()
     for name in ("fits/k0/A0/2011.npy", "paths/k0/A0/2010.pairs.npy", "paths/k0/A0/2010.means.npy",
                  "combos/k0/measured/A2/2010.npy", "forward/A0M.npy", "forward/A0-primary.npy",
@@ -386,7 +391,7 @@ def test_stages_and_doubling(job, first, second):
 
 def test_resume_partial_forward(job, monkeypatch):
     """Keep the first mapping after an interruption (REGISTRATION.md, Forward distributions)."""
-    write = records.write
+    write = records.write_sealed
 
     def interrupt(path, row):
         if path.name == "A0-by_target_year.json":
@@ -394,7 +399,7 @@ def test_resume_partial_forward(job, monkeypatch):
         return write(path, row)
 
     with monkeypatch.context() as m:
-        m.setattr(records, "write", interrupt)
+        m.setattr(records, "write_sealed", interrupt)
         with pytest.raises(InterruptedError):
             runner.main(job.args)
     assert (job.out / "forward/A0-primary.json").exists()
@@ -424,7 +429,31 @@ def test_refuse_symlinked_checkpoints(job):
     assert not (job.out.parent / "missing").exists()
 
 
-def test_refuse_wrong_forward(job):
+def test_forward_record_bytes(job):
+    """Even a whitespace change breaks the imported pin (REGISTRATION.md, Outputs)."""
+    path = job.external.with_suffix(".json")
+    path.write_bytes(path.read_bytes() + b" ")
+    with pytest.raises(ValueError, match="forward record SHA-256"):
+        runner._forward_fit(path.parent)
+
+
+def test_forward_arm_label_is_public(job, monkeypatch):
+    """The runner's own arm key cannot name the importing host (REGISTRATION.md, Outputs)."""
+    monkeypatch.setattr(runner.platform, "node", lambda: "arm")
+    runner._forward_fit(job.external.parent)
+
+
+@pytest.mark.parametrize("key,value", [("kept", 123), ("chains", 3)])
+def test_forward_counts(job, monkeypatch, key, value):
+    """Check stored chain lengths independently of the pin (REGISTRATION.md, Fitting)."""
+    path = job.external.with_suffix(".json")
+    runs.write(path, {**json.loads(path.read_bytes()), key: value})
+    monkeypatch.setattr(runner, "FORWARD_RECORD_SHA256", records.sha256(path))
+    with pytest.raises(ValueError, match="forward counts"):
+        runner._forward_fit(path.parent)
+
+
+def test_refuse_wrong_forward(job, monkeypatch):
     """The previous fit's record cannot substitute a new seed or digest (REGISTRATION.md, Outputs)."""
     path = job.external.with_suffix(".json")
     record = json.loads(path.read_text())
@@ -435,9 +464,11 @@ def test_refuse_wrong_forward(job):
                        ("diagnostics", {**record["diagnostics"], "phi_cc": None}),
                        ("provenance", None)):
         runs.write(path, {**record, key: value})
+        monkeypatch.setattr(runner, "FORWARD_RECORD_SHA256", records.sha256(path))
         with pytest.raises(ValueError, match="forward"):
             runner.main(job.args)
     runs.write(path, record)
+    monkeypatch.setattr(runner, "FORWARD_RECORD_SHA256", records.sha256(path))
     job.external.write_bytes(b"changed")
     with pytest.raises(ValueError, match="SHA-256"):
         runner.main(job.args)
@@ -600,18 +631,50 @@ def test_latest_standalone(job, monkeypatch):
     assert not list((job.out / "paths").rglob("2026.json"))
 
 
+@pytest.mark.parametrize("source,variant", [
+    ("S3", "wedge_2011"), ("S4", None), ("S3", "eight_month"), ("S3", "september"),
+    ("OBR", None), ("OBR", "forward"),
+])
+def test_wrong_forecast_coverage_stops_before_fits(job, monkeypatch, source, variant):
+    """Reject missing or extra forecasts before starting a worker (REGISTRATION.md, Signals)."""
+    if source == "OBR":
+        name = "obr_forward" if variant else "obr_matrix"
+        matrix = getattr(job.forecasts, name)()
+        matrix[0, 1] = np.nan
+        monkeypatch.setattr(job.forecasts, name, lambda: matrix)
+    else:
+        shift = configs.Combo("k0", "A0M", "measured", source, source=source, variant=variant)
+        monkeypatch.setattr(configs, "combinations", lambda: [shift])
+        matrix = job.forecasts.signal_matrix(source, variant)
+        if variant == "wedge_2011":
+            matrix[:] = np.nan
+        elif variant == "eight_month":
+            matrix[np.flatnonzero(np.isfinite(matrix[:, 0]))[0], 0] = np.nan
+            matrix[0, 0] = 1.  # Same total, different horizon.
+        else:
+            matrix[0, 1] = 1.
+        monkeypatch.setattr(job.forecasts, "signal_matrix", lambda name, variant: matrix)
+    monkeypatch.setattr(runner, "_fits", lambda *args: pytest.fail("started a fit"))
+    with pytest.raises(ValueError, match=f"{source}.*{variant}"):
+        runner.main(job.args)
+    assert not (job.out / "fits").exists()
+
+
+def test_committed_forecast_coverage(triple_lock):
+    """Check only the loaders' masks, without fitting or combining (REGISTRATION.md, Signals)."""
+    from uprating_model import forecasts
+
+    matrices = {(job.source, job.variant): forecasts.signal_matrix(job.source, job.variant)
+                for job in configs.combinations() if job.source != "OBR"}
+    matrices["OBR", None] = forecasts.obr_matrix()
+    runner._check_coverage(matrices, forecasts.obr_forward())
+
+
 def test_missing_signals_bitwise(job, monkeypatch):
     """Exercise all three uncovered marginals and both S3 masks on disk (Signals)."""
     fit = configs.Fit("k0", "A0M", "A0M")
-    variants = {None: 24, "eight_month": 33, "september": 23}
     rng = np.random.default_rng(92)
-    matrices = {}
-    for variant, count in variants.items():
-        matrix = np.full((52, 2), np.nan)
-        matrix[rng.choice(52, count, replace=False), 0] = 1.
-        matrices["S3", variant] = matrix
-    for name in ("S2", "S4"):
-        matrices[name, None] = np.where(rng.random((52, 2)) < .5, np.nan, 1.)
+    matrices = {key: np.where(mask, 1., np.nan) for key, mask in synthetic_run._masks().items()}
     jobs = [
         configs.Combo(cfg, "A0M", "measured", name, source=name, variant=variant)
         for cfg, name, variant in [
@@ -750,13 +813,65 @@ def test_b1_file_list(monkeypatch, arm, vintage):
     assert runner._fit_inputs(fit, 2014, {}) == {"fake.csv": "test"}
 
 
+@pytest.mark.parametrize("claimed", [False, True])
+def test_foreign_temporary_survives(job, claimed):
+    """Refuse unrelated files before claiming or resuming (REGISTRATION.md, Outputs)."""
+    job.out.mkdir()
+    if claimed:
+        runner.main(job.args)
+    notes = job.out / "notes.tmp"
+    notes.write_bytes(b"keep")
+    with pytest.raises(ValueError, match="notes.tmp"):
+        runner.main(job.args)
+    assert notes.read_bytes() == b"keep"
+    if not claimed:
+        assert list(job.out.iterdir()) == [notes]
+
+
+def test_swapped_record_stops_publication(job, monkeypatch):
+    """A valid new seal cannot replace a saved fit (REGISTRATION.md, Outputs)."""
+    save = runner._Store.save
+
+    def swap(store, name, row, **arrays):
+        save(store, name, row, **arrays)
+        if name == "fits/k0/A0/2010":
+            records.write(job.out / (name + ".json"), {**store.rows[name], "origin": 2012})
+
+    monkeypatch.setattr(runner._Store, "save", swap)
+    with pytest.raises(ValueError, match="checksum mismatch in fits/k0/A0/2010.json"):
+        runner.main(job.args)
+    assert not (job.out / "arms.json").exists()
+    assert not (job.out / "manifest.sha256").exists()
+
+
+def test_manifest_inventory(job):
+    """Check the full manifest even if its index line survives (REGISTRATION.md, Outputs)."""
+    runner.main(job.args)
+    manifest = job.out / "manifest.sha256"
+    before = manifest.read_bytes()
+    manifest.write_bytes(b"".join(line for line in before.splitlines(True) if b"./RUN.json" not in line))
+    runner.main(job.args)
+    assert manifest.read_bytes() == before
+
+
+def test_extra_file_stops_publication(job):
+    """Refuse unlisted files below the output root (REGISTRATION.md, Outputs)."""
+    runs.claim(job.out, "arms", job.provenance, runner.ROOT)
+    extra = job.out / "fits/extra.txt"
+    extra.parent.mkdir()
+    extra.touch()
+    with pytest.raises(ValueError, match="fits/extra.txt"):
+        runner.main(job.args)
+    assert extra.exists() and not (job.out / "arms.json").exists()
+
+
 def test_interrupted_manifest_and_doubling(job):
     """Repair a missing manifest without publishing unindexed doubled work (Outputs)."""
     runner.main(job.args)
     manifest = job.out / "manifest.sha256"
     before = manifest.read_bytes()
     manifest.unlink()
-    killed = job.out / "paths/k0/A0/tmpkilled.tmp"
+    killed = job.out / f"paths/k0/A0/{records.TEMP_PREFIX}killed.tmp"
     killed.write_bytes(b"partial")
     runner.main(job.args)
     assert manifest.read_bytes() == before and not killed.exists()
@@ -769,6 +884,7 @@ def test_interrupted_manifest_and_doubling(job):
 def test_submissions(monkeypatch):
     """Send every scheduled fit its own inputs, prior, seed and length (REGISTRATION.md, Sensitivities)."""
     sent, stored = {}, {}
+    monkeypatch.setattr(seeds, "arm_fit", lambda o, arm, k=0, s=None: [95, o, _CODES[arm], k, s or 0])
 
     class Pool(ThreadPoolExecutor):
         def __init__(self, **kwargs):
@@ -834,7 +950,37 @@ def test_first_failure_stops_the_fits(job, monkeypatch, cause):
         runner._fits(store, schedule, 2, given)
     assert calls[0] is True
     # Eight fits are scheduled. One failed, and at most one more was already running.
-    assert max(peak) <= 2 and len(live) == 2
+    assert max(peak) <= 2 and 1 <= len(live) <= 2
+
+
+@pytest.mark.parametrize("disk_error", [False, True])
+def test_failure_during_save(job, monkeypatch, disk_error):
+    """The first failing worker stops refills even during a save (REGISTRATION.md, Fitting)."""
+    submitted, saved = [], []
+
+    class Pool(ThreadPoolExecutor):
+        def submit(self, function, model, data, seed, **kwargs):
+            future = Future()
+            submitted.append(future)
+            if len(submitted) == 2:
+                future.set_result({"seed": seed, "draws": None})
+            return future
+
+    def save(name, row, draws):
+        saved.append(name)
+        submitted[0].set_exception(RuntimeError("worker failed"))
+        if disk_error:
+            raise OSError("later write failure")
+
+    store = runner._Store(job.out, job.provenance)
+    fits = [configs.fits()[0]]
+    given = runner._Inputs(store, fits, (), job.combos, job.forecasts)
+    monkeypatch.setattr(runner, "ProcessPoolExecutor", lambda **kw: Pool(2))
+    monkeypatch.setattr(runner, "_fit_record", lambda *args: {})
+    monkeypatch.setattr(store, "save", save)
+    with pytest.raises(RuntimeError, match="worker failed"):
+        runner._fits(store, fits, 2, given)
+    assert len(submitted) == 2 and saved == ["fits/k0/A0/2011"]
 
 
 _PHASES = ("_fits", "_paths", "_combinations", "_forward")
@@ -946,14 +1092,28 @@ def test_no_local_names_in_records(job, monkeypatch):
     record = json.loads(path.read_text())
     for private in ("/opt/private", f"built in {Path.home()}", f"on {runner.platform.node()}"):
         runs.write(path, {**record, "provenance": {"code": {"built": private}}})
+        monkeypatch.setattr(runner, "FORWARD_RECORD_SHA256", records.sha256(path))
         with pytest.raises(ValueError, match="local path or host"):
             runner.main(job.args)
         runs.write(path, record)
         with monkeypatch.context() as m:
-            m.setattr(runner, "_provenance", lambda: {**job.provenance, "software": {"blas": private}})
+            m.setattr(runner, "_provenance", lambda: {**job.provenance, "software": {"built": private}})
             with pytest.raises(ValueError, match="local path or host"):
                 runner.main(job.args)
     assert not job.out.exists()
+
+
+@pytest.mark.parametrize("host", ["pc", "arm", "openblas", "accelerate"])
+def test_build_names_are_public(monkeypatch, host):
+    """Allow machine-independent build fields but keep path checks (REGISTRATION.md, Outputs)."""
+    monkeypatch.setattr(runner.platform, "node", lambda: host)
+    build = {"platform": f"system-{host}", "software": {"blas": {"name": host}, "lapack": [host]}}
+    runner._public(build)
+    with pytest.raises(ValueError, match="local path or host"):
+        runner._public({**build, "other": [{"built": f"on {host}"}]})
+    for private in (f"built in {Path.home()}", "/opt/private"):
+        with pytest.raises(ValueError, match="local path or host"):
+            runner._public({"software": {"blas": {"library": private}}})
 
 
 def test_a_short_host_name_does_not_stop_a_run(monkeypatch):
@@ -962,6 +1122,22 @@ def test_a_short_host_name_does_not_stop_a_run(monkeypatch):
     runner._public({"platform": "macOS-27.2.1-arm64-arm-64bit-Mach-O", "code": {"built": "Machine"}})
     with pytest.raises(ValueError, match="local path or host"):
         runner._public({"built": "on Mac, locally"})
+
+
+def test_a_non_ascii_host_name_is_found(monkeypatch):
+    """Search the decoded text, where JSON would escape the name (REGISTRATION.md, Outputs)."""
+    monkeypatch.setattr(runner.platform, "node", lambda: "Zoë")
+    runner._public({"built": "on Zoey"})
+    with pytest.raises(ValueError, match="local path or host"):
+        runner._public({"built": "on Zoë, locally"})
+
+
+def test_missing_callable_writes_nothing(job, monkeypatch):
+    """Require the forward mapping before the first write (REGISTRATION.md, Outputs)."""
+    monkeypatch.delattr(job.combos, "forward")
+    with pytest.raises(ValueError, match="combos.forward"):
+        runner.main(job.args)
+    assert not job.out.exists()
 
 
 @pytest.mark.parametrize("missing", ["fit", "module", "S2", "S3", "S4", "september", "outturn",
@@ -976,8 +1152,9 @@ def test_missing_input_stops_before_any_fit(job, monkeypatch, missing):
     shifts = (*configs.combinations(), *(configs.Combo("k0", "A0M", "measured", s, source=s, variant=v)
                                          for s, v in signals))
     monkeypatch.setattr(configs, "combinations", lambda: shifts)
+    signal = job.forecasts.signal_matrix
     monkeypatch.setattr(job.forecasts, "signal_matrix", lambda source, variant=None: (
-        absent() if missing in (source if variant is None else "", variant) else np.ones((52, 2))))
+        absent() if missing in (source if variant is None else "", variant) else signal(source, variant)))
     calls = ("paths", "forecast_weights", "gaussian_components", "error_covariance")
     if missing in ("module", *calls):
         fits = (*configs.fits(), configs.Fit("k0-s24", "A0M", "A0M", (2010,), s=24))
@@ -993,7 +1170,8 @@ def test_missing_input_stops_before_any_fit(job, monkeypatch, missing):
                         "autumn": (job.forecasts, "obr_forward")}[missing]
         monkeypatch.setattr(module, name, absent)
     monkeypatch.setattr(runner, "_fits", lambda *args: pytest.fail("fitted first"))
-    with pytest.raises((ImportError, AttributeError, FileNotFoundError)):
+    expected = ValueError if missing in calls else (ImportError, FileNotFoundError)
+    with pytest.raises(expected, match=missing if missing in calls else None):
         runner.main(job.args)
 
 

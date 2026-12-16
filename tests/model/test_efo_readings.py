@@ -131,7 +131,9 @@ def test_publication_dates(tmp_path):
         published = date.fromisoformat(row["efo_published"])
         jan = date.fromisoformat(row["jan_cpi_first_release"])
         dec = date.fromisoformat(row["octdec_kac3_first_release"])
-        assert row["both_public_at_efo"] == str(jan <= published and dec <= published)
+        assert jan <= published
+        assert dec <= published
+        assert row["both_public_at_efo"] == "True"
 
 
 def test_release_day_is_inclusive(tmp_path, monkeypatch):
