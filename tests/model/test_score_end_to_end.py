@@ -47,9 +47,16 @@ def _check_contrasts(out, results, cfg):
             _check_difference(out, row, treatment, metric, (truncated, "A2M"), (cfg, "A0M"))
 
 
-def _check_forward_beta(arms, results):
+def _check_forward_beta(arms, results, failed_forward):
     """Compare encompassing estimates with both stored mappings (Forward distributions)."""
     for base in ("A0", "A0M"):
+        if failed_forward and base == "A0":
+            assert not (arms / "forward/A0-primary.json").exists()
+            assert results["encompassing"][base] == {
+                treatment: {"reason": "forward fit failed the convergence gate"}
+                for treatment in ("measured", "suspended")
+            }
+            continue
         estimates = results["encompassing"][base]["measured"]
         for mapping in ("primary", "by_target_year"):
             stored = records.load(arms / f"forward/{base}-{mapping}.json")
@@ -75,10 +82,13 @@ def _snapshot(out):
     return digests
 
 
-def test_score_and_double(monkeypatch, tmp_path, triple_lock):
+@pytest.mark.parametrize("failed_forward", [False, True], ids=["complete", "failed-A0"])
+def test_score_and_double(monkeypatch, tmp_path, triple_lock, failed_forward):
     """Run all five sets, then extend and resume, with both scorers (REGISTRATION.md, Monte Carlo check)."""
     with TemporaryDirectory(dir=tmp_path) as directory:
         root = Path(directory)
+        if failed_forward:
+            monkeypatch.setattr(synthetic_run, "FAILED", ("fwd", "A0", 2026))
         job = synthetic_run.install(monkeypatch, root, origins=ORIGINS, sets=5, draws=4, kept=8)
         # Keep the full seed sets, truncated shifts, the latest vintage and the CPI-only fits.
         fits = tuple(f for f in job.fits if f.s in (None, 14, 24))
@@ -99,23 +109,37 @@ def test_score_and_double(monkeypatch, tmp_path, triple_lock):
         monkeypatch.setattr(score_check, "N_DRAWS", job.draws)
         monkeypatch.setattr(score, "_published", lambda: [])
         monkeypatch.setattr(score, "ProcessPoolExecutor", fit_arms.ProcessPoolExecutor)
-        for extra, cfg in (([], "k0"), (["--doubled"], "k0d")):
+        cases = [([], "k0")]
+        if not failed_forward:
+            cases.append((["--doubled"], "k0d"))
+        failures = []
+        for extra, cfg in cases:
             job.run(*extra)
             tables["DRAW_HASHES.md"] = records.sha256(job.out / "manifest.sha256")
             common = ["--arms", str(job.out), "--calibration", str(calibration), *extra]
             args = [*common, "--out", str(out), "--workers", "1"]
             assert score.main(args) == 0
-            expected = _snapshot(out)
+            check = [*common, "--scores", str(out), "--out", str(root / "check")]
             results = records.load(out / "contrasts.json")
             assert results["doubled"] is bool(extra)
             _check_contrasts(out, results, cfg)
-            _check_forward_beta(job.out, results)
-            # Force reconstruction on the base run. Also resume the complete doubled run.
-            if not extra:
-                (out / score.MANIFEST).unlink()
-                (out / f"cells/{cfg}/measured/A2M/2017.json").unlink()
-            assert score.main(args) == 0
-            assert _snapshot(out) == expected
-            assert score_check.main([*common, "--scores", str(out), "--out", str(root / "check")]) == 0
+            _check_forward_beta(job.out, results, failed_forward)
+            if not failed_forward:
+                # Force reconstruction on the base run. Also resume the complete doubled run.
+                expected = _snapshot(out)
+                if not extra:
+                    (out / score.MANIFEST).unlink()
+                    (out / f"cells/{cfg}/measured/A2M/2017.json").unlink()
+                assert score.main(args) == 0
+                assert _snapshot(out) == expected
+            status = score_check.main(check)
             rows = records.load(root / f"check/{cfg}.json")["comparisons"]
-            assert len(rows) > 10_000 and all(row["pass"] for row in rows)
+            assert len(rows) > 10_000
+            if failed_forward:
+                reasons = [r for r in rows if r["name"].startswith("contrasts/encompassing/A0/")]
+                assert len(reasons) == 2 and all(r["pass"] for r in reasons)
+                assert not any(r["name"].startswith("forward/A0/") for r in rows)
+            failed = [row["name"] for row in rows if not row["pass"]]
+            assert status == int(bool(failed))
+            failures.extend(failed)
+        assert not failures, "\n".join(failures)

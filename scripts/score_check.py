@@ -19,6 +19,8 @@ import warnings
 
 import numpy as np
 
+import triple_lock
+import uprating_model
 from uprating_model import configs, forecasts, inputs, params, records, score_reference as ref
 from uprating_model.diagnostics import pick, retained
 
@@ -53,6 +55,13 @@ def _require(condition):
     """Refuse an incomplete or incompatible record (REGISTRATION.md, On failure)."""
     if not condition:
         raise ValueError("inconsistent scoring inputs")
+
+
+def _check_packages():
+    """Verify the loaded code before reading targets (REGISTRATION.md, Software and seeds)."""
+    triple = Path(os.environ["UPRATING_TRIPLE_LOCK_SRC"]).resolve(strict=True)
+    _require(Path(uprating_model.__file__).resolve().parent == ROOT / "src/uprating_model")
+    _require(Path(triple_lock.__file__).resolve().is_relative_to(triple))
 
 
 def _git(root, *args):
@@ -109,22 +118,28 @@ def _input_identity():
     }, head
 
 
+def _manifest_files(root, raw):
+    """Verify every listed file under its publication root (REGISTRATION.md, Outputs)."""
+    files = {}
+    for line in raw.decode().splitlines():
+        digest, raw_name = line.split("  ", 1)
+        name = raw_name.removeprefix("./")
+        path = root / name
+        _require(name not in files and not Path(name).is_absolute())
+        _require(path.resolve().is_relative_to(root) and records.sha256(path) == digest)
+        files[name] = digest
+    return files
+
+
 class StoredRun:
     """Verify the complete arm run before any score (REGISTRATION.md, Forecast draws)."""
 
     def __init__(self, root):
         self.root = Path(root).resolve(strict=True)
-        manifest = self.root / "manifest.sha256"
-        self.manifest = records.sha256(manifest)
+        manifest = (self.root / "manifest.sha256").read_bytes()
+        self.manifest = hashlib.sha256(manifest).hexdigest()
         _require(self.manifest in _committed("DRAW_HASHES.md"))
-        self.files = {}
-        for line in manifest.read_text().splitlines():
-            digest, raw = line.split("  ", 1)
-            name = raw.removeprefix("./")
-            path = self.root / name
-            _require(name not in self.files and path.resolve().is_relative_to(self.root))
-            _require(records.sha256(path) == digest)
-            self.files[name] = digest
+        self.files = _manifest_files(self.root, manifest)
         _require("arms.json" in self.files and "RUN.json" in self.files)
         self.summary = records.load(self.root / "arms.json")
         marker = json.loads((self.root / "RUN.json").read_bytes())
@@ -315,6 +330,8 @@ def _scores(run, cfg, obr):
 
 def _encompassing(run, base, obr):
     """Build both regressions on original forecasts (REGISTRATION.md, A2 and A2M)."""
+    if ("fwd", base, 2026) not in run.passed:
+        return {t: {"reason": "forward fit failed the convergence gate"} for t in TREATMENTS}
     cells, means, variances, y, f = [], [], [], [], []
     for o in inputs.ORIGINS:
         if ("k0", base, o) not in run.passed:
@@ -421,13 +438,34 @@ def _family(measured):
     return results
 
 
-def recompute(run, cfg, kappas):
-    """Independently assemble the comparison quantities (REGISTRATION.md, Scores)."""
-    _require(any(f.cfg == cfg for f in run.fits))
+def _signal_masks():
+    """Count a covered horizon even with just one variable (REGISTRATION.md, Signals)."""
     masks = {s: set() for s in SIGNALS}
     with (ROOT / "data/signal_family.csv").open(newline="") as stream:
         for row in csv.DictReader(stream):
             masks[row["signal"]].add((int(row["origin"]), int(row["h"])))
+    return masks
+
+
+def _exports(cells, masks):
+    """Project internal scores onto the registered publication (REGISTRATION.md, Signals)."""
+    exported = {t: {} for t in TREATMENTS}
+    for key, horizons in cells.items():
+        _, treatment, arm, origin = key.split("/")
+        if arm in ("S2", "S3", "S4"):
+            horizons = {h: row for h, row in horizons.items() if (int(origin), int(h)) in masks[arm]}
+            if not horizons:
+                continue
+        origins = exported[treatment].setdefault(arm, {"origins": {}})["origins"]
+        origins[origin] = {"cells": horizons}
+    return exported
+
+
+def recompute(run, cfg, kappas, masks=None):
+    """Independently assemble the comparison quantities (REGISTRATION.md, Scores)."""
+    _require(any(f.cfg == cfg for f in run.fits))
+    if masks is None:
+        masks = _signal_masks()
     masks[EX_2021] = {(o, h) for o in inputs.ORIGINS for h in range(1, 5) if o + h != 2021}
     obr = forecasts.obr_matrix()
     scores = _scores(run, cfg, obr)
@@ -455,12 +493,20 @@ class Comparisons:
         self.counts = Counter()
         self.largest = 0.0
 
-    def compare(self, name, reference, reported, *, tolerance=1e-9):
-        """Walk the expected fields, distinguishing absent from explicitly undefined."""
+    def compare(self, name, reference, reported, *, tolerance=1e-9, exact=False):
+        """Check table membership exactly and allow descriptive fields inside rows."""
         if isinstance(reference, dict):
+            if exact:
+                if isinstance(reported, dict):
+                    for key in sorted(reported.keys() - reference.keys()):
+                        self.compare(f"{name}/{key}", MISSING, True)
+                elif not reference:
+                    self.compare(name, True, MISSING)
             for key, expected in reference.items():
                 found = reported.get(key, MISSING) if isinstance(reported, dict) else MISSING
-                self.compare(f"{name}/{key}", expected, found, tolerance=tolerance)
+                table = key in ("origins", "cells", "subsets", "leave_one_origin_out",
+                                "leave_one_target_year_out")
+                self.compare(f"{name}/{key}", expected, found, tolerance=tolerance, exact=table)
             return
         if isinstance(reference, list):
             found = reported if isinstance(reported, list) else []
@@ -478,8 +524,9 @@ class Comparisons:
             self.largest = max(self.largest, abs(difference) / max(scale, 1e-12))
         else:
             passed = type(reference) is type(reported) and reference == reported
-        if name.startswith("cells/"):
-            kind = name.split("/")[-1]
+        field = name.rsplit("/", 1)[-1]
+        if name.startswith(("cells/", "scores/")) and field in ("energy", "log"):
+            kind = field
         elif "/encompassing/" in name or name.startswith("forward/"):
             kind = "encompassing"
         elif "/holm/" in name:
@@ -498,8 +545,6 @@ class Comparisons:
                              "counts": self.counts, "disagreements": disagreements,
                              "largest_relative_difference": self.largest})
         _print_counts(self.counts, disagreements, self.largest)
-        failed = [row["name"] for row in self.rows if not row["pass"]]
-        print(*failed[:20], sep="\n", end="\n" if failed else "")
         return int(disagreements > 0)
 
 
@@ -509,34 +554,56 @@ def _print_counts(counts, disagreements, largest):
           f"disagreements={disagreements}", f"largest_relative_difference={largest:.6g}")
 
 
-def _reported(path):
-    """Treat an absent or unsealed score record as missing (REGISTRATION.md, Outputs)."""
-    try:
-        return records.load(path)
-    except (OSError, ValueError):
-        return {}
+def _reported(root, files, name):
+    """Check the seal on the very bytes named in the manifest (REGISTRATION.md, Outputs)."""
+    _require(name in files)
+    path = root / name
+    raw = path.read_bytes()
+    _require(hashlib.sha256(raw).hexdigest() == files[name])
+    return records.verified(raw, path)
 
 
 def _check(args):
     """Run from a verified identity, refusing to mix runs (REGISTRATION.md, On failure)."""
+    _check_packages()
     cfg = "k0d" if args.doubled else "k0"
     calibration, kappas = _calibration(args.calibration)
     run = StoredRun(args.arms)
-    identity = dict(run.identity, calibration=calibration, cfg=cfg)
+    root = args.scores.resolve(strict=True)
+    manifest = (root / "manifest.sha256").read_bytes()
+    files = _manifest_files(root, manifest)
+    _require("RUN.json" in files)
+    summary = _reported(root, files, "scores.json")
+    statistics = _reported(root, files, "contrasts.json")
+    _require(summary["run"] == statistics["run"] and summary["identity"] == statistics["identity"])
+    if args.doubled:
+        _require(summary["doubled"] is True and statistics["doubled"] is True)
+    identity = dict(run.identity, calibration=calibration, cfg=cfg,
+                    scores_manifest=hashlib.sha256(manifest).hexdigest())
     output = args.out / (cfg + ".json")
     if output.exists():
         _require(records.load(output)["identity"] == identity)
-    cells, contrasts = recompute(run, cfg, kappas)
+    masks = _signal_masks()
+    cells, contrasts = recompute(run, cfg, kappas, masks)
     comparisons = Comparisons()
     for key, expected in cells.items():
-        reported = _reported(args.scores / "cells" / (key + ".json"))
-        comparisons.compare("cells/" + key, expected, reported.get("cells"))
+        reported = _reported(root, files, f"cells/{key}.json")
+        _require(reported["run"] == summary["run"] and reported["identity"] == summary["identity"])
+        comparisons.compare("cells/" + key, expected, reported.get("cells"), exact=True)
     for path in (args.scores / "cells" / cfg).glob("*/*/*.json"):
         key = path.relative_to(args.scores / "cells").with_suffix("").as_posix()
         if key not in cells:
             comparisons.compare("cells/" + key + "/unexpected", MISSING, True)
-    comparisons.compare("contrasts", contrasts, _reported(args.scores / "contrasts.json"))
+    for treatment, arms in _exports(cells, masks).items():
+        comparisons.compare(f"scores/{cfg}/{treatment}", arms,
+                            summary[cfg].get(treatment), exact=True)
+        comparisons.compare(f"contrasts/{cfg}/{treatment}", contrasts[cfg][treatment],
+                            statistics[cfg].get(treatment), exact=True)
+    comparisons.compare("contrasts/encompassing", contrasts["encompassing"],
+                        statistics.get("encompassing"))
     for base, results in contrasts["encompassing"].items():
+        if ("fwd", base, 2026) not in run.passed:
+            continue
         saved = run.record(f"forward/{base}-primary")
         for k, variable in enumerate(("cpi", "earnings")):
             factor = np.asarray(saved["beta_chol"][k])
@@ -557,12 +624,17 @@ def main(argv=None):
         with warnings.catch_warnings():
             warnings.simplefilter("error", RuntimeWarning)
             return _check(args)
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError,
-            ArithmeticError, RuntimeError, RuntimeWarning, np.linalg.LinAlgError) as error:
+    except Exception as error:
+        cfg = "k0d" if args.doubled else "k0"
+        frames = [{"file": Path(frame.f_code.co_filename).name, "line": line}
+                  for frame, line in traceback.walk_tb(error.__traceback__)]
+        try:
+            records.write(args.out / f"{cfg}.error.json",
+                          {"type": type(error).__name__, "frames": frames})
+        except OSError:
+            # Even when the output directory is unwritable, disclose only counts.
+            pass
         _print_counts(Counter(), 1, 0.0)
-        # Name the place only. A message could hold a value.
-        calls = traceback.extract_tb(error.__traceback__)[-4:]
-        print(type(error).__name__, *(f"{Path(c.filename).name}:{c.lineno}" for c in calls))
         return 1
 
 

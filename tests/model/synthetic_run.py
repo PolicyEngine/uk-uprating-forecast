@@ -161,7 +161,8 @@ def install(monkeypatch, tmp_path, *, origins=ORIGINS, sets=2, draws=DRAWS, kept
         "passed": True, "usable": True, "draws_sha256": digest, "seed": arm_fit(2026, "A0M"),
         "retained": len(diagnostics.retained(pool, "A0M")[0]), "parameters": names,
         "diagnostics": {n: {"rhat": 1.0, "ess_bulk": 2000, "ess_tail": 1500} for n in names},
-        "accept": [0.25] * 4, "provenance": {"code": {"commit": "earlier"}}, "run": "earlier"})
+        "accept": [0.25] * 4, "provenance": {"code": {"commit": "earlier"}}, "run": "earlier",
+        "chains": 4, "kept": kept, "thin": 1})
     provenance = {
         "code": {"digest": env.code_digest(runner.ROOT)},
         "inputs": {"digest": "invented", "forward_sha256": digest, "signal_family_sha256": "family",
@@ -179,6 +180,7 @@ def install(monkeypatch, tmp_path, *, origins=ORIGINS, sets=2, draws=DRAWS, kept
         (seeds, "all_registered", lambda: [[95], [96]]), (generator, "_streams", streams),
         (arms, "fit", _short_fit), (arms, "ADAPT", 60), (arms, "KEPT", kept), (arms, "THIN", 1),
         (runner, "N_DRAWS", draws), (runner, "FORWARD_SHA256", digest),
+        (runner, "FORWARD_RECORD_SHA256", records.sha256(path.with_suffix(".json"))),
         (runner, "_provenance", lambda: provenance),
         (runner, "ProcessPoolExecutor", lambda **_: ThreadPoolExecutor(1)),
     ):

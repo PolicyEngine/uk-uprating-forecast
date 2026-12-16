@@ -1,14 +1,16 @@
 """Stored-run comparisons on invented data only (REGISTRATION.md, Scores and Outputs)."""
 
 import json
-from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 import synthetic_run
+import triple_lock
+import uprating_model
 from scripts import score_check
 from uprating_model import records, score_reference as ref
 
@@ -39,12 +41,39 @@ def _invented_inputs(root, monkeypatch):
     return fixture.out, calibration
 
 
+def _manifest(scores):
+    """List every published file, including auxiliary outputs (REGISTRATION.md, Outputs)."""
+    records.write_text(scores / "manifest.sha256", "".join(
+        f"{records.sha256(path)}  {path.relative_to(scores)}\n"
+        for path in sorted(scores.rglob("*.json"))
+    ))
+
+
+def _publish(scores, cells, contrasts, cfg="k0"):
+    """Publish the registered signal horizons and all internal cells (REGISTRATION.md, Signals)."""
+    marker = {"run": "invented", "identity": {"inputs": "invented"}}
+    records.write(scores / "RUN.json", marker)
+    summary = {**marker, "doubled": cfg == "k0d"}
+    exported = {t: {} for t in score_check.TREATMENTS}
+    masks = synthetic_run._masks()
+    for key, by_horizon in cells.items():
+        records.write(scores / "cells" / f"{key}.json", {**marker, "cells": by_horizon})
+        _, treatment, arm, origin = key.split("/")
+        origins = exported[treatment].setdefault(arm, {"origins": {}})["origins"]
+        start = 4 * (int(origin) - 2010)
+        origins[origin] = {"cells": {
+            h: {**values, "description": "invented"} for h, values in by_horizon.items()
+            if (arm, None) not in masks or masks[arm, None][start + int(h) - 1].any()
+        }}
+    records.write(scores / "scores.json", {**summary, cfg: exported})
+    records.write(scores / "contrasts.json", {**summary, **contrasts})
+    _manifest(scores)
+
+
 def _reference_files(arms, scores):
     """Write sealed results from the reference formulas (REGISTRATION.md, Scores)."""
     cells, contrasts = score_check.recompute(score_check.StoredRun(arms), "k0", KAPPAS)
-    for key, by_horizon in cells.items():
-        records.write(scores / "cells" / f"{key}.json", {"cells": by_horizon})
-    records.write(scores / "contrasts.json", contrasts)
+    _publish(scores, cells, contrasts)
 
     # The scripted failure removes both the fit and its combinations.
     assert "k0/measured/A0/2012" not in cells
@@ -106,32 +135,209 @@ def _perturb(scores):
     return changed, {f"{key}/3/log", f"{prefix}/subsets/test_b/outcome"}
 
 
+def _args(root, cfg="k0"):
+    """Select one synthetic publication (REGISTRATION.md, Outputs)."""
+    return ["--arms", str(root / "run"), "--calibration", str(root / "calibration.json"),
+            "--scores", str(root / "scores"), "--out", str(root / "check"),
+            *(["--doubled"] if cfg == "k0d" else [])]
+
+
+def _console(capsys, report):
+    """Only the count line may reach the console (REGISTRATION.md, Outputs)."""
+    counts = report["counts"]
+    fields = [f"{key}={counts.get(key, 0)}" for key in
+              ("energy", "log", "contrast", "holm", "encompassing")]
+    fields.extend([f"disagreements={report['disagreements']}",
+                   f"largest_relative_difference={report['largest_relative_difference']:.6g}"])
+    assert capsys.readouterr() == (" ".join(fields) + "\n", "")
+
+
+@pytest.mark.parametrize("module", [uprating_model, triple_lock])
+def test_wrong_checkout(monkeypatch, tmp_path, module):
+    """Check both loaded packages before reading any target (Software and seeds)."""
+    monkeypatch.setattr(module, "__file__", str(tmp_path / "__init__.py"))
+    monkeypatch.setattr(score_check, "_calibration", lambda path: pytest.fail("read a target"))
+    assert score_check.main(_args(tmp_path)) == 1
+
+
+@pytest.mark.parametrize("base", ["A0", "A0M"])
+def test_failed_forward(base):
+    """A failed forward fit has no parameters to read (REGISTRATION.md, Fitting)."""
+    run = SimpleNamespace(passed=set())
+    assert score_check._encompassing(run, base, None) == {
+        t: {"reason": "forward fit failed the convergence gate"} for t in ("measured", "suspended")
+    }
+
+
+def test_private_error(monkeypatch, tmp_path, capsys):
+    """Keep exception locations in the private record only (REGISTRATION.md, Outputs)."""
+    def fail(path):
+        raise ValueError("private")
+
+    monkeypatch.setattr(score_check, "_calibration", fail)
+    assert score_check.main(_args(tmp_path, "k0d")) == 1
+    _console(capsys, {"counts": {}, "disagreements": 1, "largest_relative_difference": 0})
+    error = records.load(tmp_path / "check/k0d.error.json")
+    assert set(error) == {"type", "frames", "sha256"} and error["type"] == "ValueError"
+    assert [f["file"] for f in error["frames"]] == ["score_check.py", "score_check.py", Path(__file__).name]
+    assert all(set(f) == {"file", "line"} and f["line"] > 0 for f in error["frames"])
+
+
+CELL = "cells/k0/measured/S4/2010.json"
+
+
+def _small(monkeypatch, root, cfg="k0"):
+    """Isolate publication checks with one invented origin (REGISTRATION.md, Outputs)."""
+    run = SimpleNamespace(identity={}, manifest="arms")
+    cells = {f"{cfg}/measured/S4/2010": {
+        str(h): {"energy": 1.0, "log": 2.0} for h in range(1, 5)
+    }}
+    groups = {name: {"example": {"statistic": 1.0}} for name in
+              ("subsets", "leave_one_origin_out", "leave_one_target_year_out")}
+    contrasts = {cfg: {"measured": {"S4": {"energy": groups}}, "suspended": {}},
+                 "encompassing": {}}
+    monkeypatch.setattr(score_check, "StoredRun", lambda path: run)
+    monkeypatch.setattr(score_check, "_calibration", lambda path: ("calibration", KAPPAS))
+    monkeypatch.setattr(score_check, "recompute", lambda *args: (cells, contrasts))
+    scores = root / "scores"
+    _publish(scores, cells, contrasts, cfg)
+    return scores
+
+
+@pytest.mark.parametrize("fault", [
+    "missing scores", "missing manifest", "bad digest", "RUN.json", "scores.json",
+    "contrasts.json", CELL,
+])
+def test_manifest(monkeypatch, tmp_path, fault):
+    """Require complete membership and verify even auxiliary files (REGISTRATION.md, Outputs)."""
+    scores = _small(monkeypatch, tmp_path)
+    manifest = scores / "manifest.sha256"
+    if fault == "missing scores":
+        (scores / "scores.json").unlink()
+    elif fault == "missing manifest":
+        manifest.unlink()
+    elif fault == "bad digest":
+        records.write(scores / "beta.json", {})
+        _manifest(scores)
+        records.write(scores / "beta.json", {"changed": True})
+    else:
+        manifest.write_text("".join(line for line in manifest.read_text().splitlines(True)
+                                    if not line.endswith(f"  {fault}\n")))
+    assert score_check.main(_args(tmp_path)) == 1
+
+
+@pytest.mark.parametrize("file", ["scores.json", "contrasts.json"])
+@pytest.mark.parametrize("field", ["run", "identity", "doubled", "sha256"])
+def test_summary_seals(monkeypatch, tmp_path, file, field):
+    """Reject mixed runs and incomplete doubled results (REGISTRATION.md, Outputs)."""
+    scores = _small(monkeypatch, tmp_path, "k0d")
+    path = scores / file
+    row = records.load(path)
+    if field == "sha256":
+        path.write_text(json.dumps({**row, "sha256": "wrong"}))
+    else:
+        records.write(path, {**row, field: False})
+    _manifest(scores)
+    assert score_check.main(_args(tmp_path, "k0d")) == 1
+
+
+def test_cell_identity(monkeypatch, tmp_path):
+    """The two summaries must describe the same run as the cells (REGISTRATION.md, Outputs)."""
+    scores = _small(monkeypatch, tmp_path)
+    path = scores / CELL
+    records.write(path, {**records.load(path), "identity": {"inputs": "different"}})
+    _manifest(scores)
+    assert score_check.main(_args(tmp_path)) == 1
+
+
+def test_console(monkeypatch, tmp_path, capsys):
+    """A failed comparison stays in the sealed report (REGISTRATION.md, Outputs)."""
+    scores = _small(monkeypatch, tmp_path)
+    path = scores / CELL
+    row = records.load(path)
+    del row["cells"]["1"]["log"]
+    records.write(path, row)
+    _manifest(scores)
+    assert score_check.main(_args(tmp_path)) == 1
+    report = records.load(tmp_path / "check/k0.json")
+    _console(capsys, report)
+    assert report["disagreements"] == 1
+
+
+def test_exported_scores(monkeypatch, tmp_path, capsys):
+    """Check CPI-only rows even after a valid reseal (REGISTRATION.md, Signals)."""
+    scores = _small(monkeypatch, tmp_path)
+    path = scores / "scores.json"
+    row = records.load(path)
+    cells = row["k0"]["measured"]["S4"]["origins"]["2010"]["cells"]
+    cells["1"]["energy"] += 1e-6
+    cells["2"]["log"] += 1e-6
+    records.write(path, row)
+    _manifest(scores)
+    assert score_check.main(_args(tmp_path)) == 1
+    report = records.load(tmp_path / "check/k0.json")
+    _console(capsys, report)
+    assert report["identity"]["scores_manifest"] == records.sha256(scores / "manifest.sha256")
+    prefix = "scores/k0/measured/S4/origins/2010/cells"
+    assert {r["name"] for r in report["comparisons"] if not r["pass"]} == {
+        f"{prefix}/1/energy", f"{prefix}/2/log"}
+
+
+def test_extra_keys(monkeypatch, tmp_path):
+    """Reject extra results while allowing descriptive fields (REGISTRATION.md, Outputs)."""
+    scores = _small(monkeypatch, tmp_path)
+    cell = records.load(scores / CELL)
+    cell["cells"]["5"] = cell["cells"]["1"]
+    records.write(scores / CELL, cell)
+    summary = records.load(scores / "scores.json")
+    arms = summary["k0"]["measured"]
+    arms["extra"] = {}
+    origins = arms["S4"]["origins"]
+    origins["2011"] = {}
+    origins["2010"]["cells"]["3"] = cell["cells"]["3"]
+    records.write(scores / "scores.json", summary)
+    contrasts = records.load(scores / "contrasts.json")
+    table = contrasts["k0"]["measured"]
+    table["extra"] = {}
+    groups = table["S4"]["energy"]
+    for group in groups.values():
+        group["extra"] = {"statistic": 1.0}
+        group["example"]["description"] = "allowed"
+    records.write(scores / "contrasts.json", contrasts)
+    _manifest(scores)
+    assert score_check.main(_args(tmp_path)) == 1
+    report = records.load(tmp_path / "check/k0.json")
+    assert {r["name"] for r in report["comparisons"] if not r["pass"]} == {
+        "cells/k0/measured/S4/2010/5", "scores/k0/measured/extra",
+        "scores/k0/measured/S4/origins/2011", "scores/k0/measured/S4/origins/2010/cells/3",
+        "contrasts/k0/measured/extra", *(f"contrasts/k0/measured/S4/energy/{g}/extra" for g in groups)}
+
+
 def test_stored_run(monkeypatch, tmp_path, capsys):
     """Accept exact results and reject every planted fault (REGISTRATION.md, Outputs)."""
     with TemporaryDirectory(dir=tmp_path) as directory:
         root = Path(directory)
-        arms, calibration = _invented_inputs(root, monkeypatch)
+        arms, _ = _invented_inputs(root, monkeypatch)
         scores, out = root / "scores", root / "check"
         reference = _reference_files(arms, scores)
-        args = ["--arms", str(arms), "--calibration", str(calibration),
-                "--scores", str(scores), "--out", str(out)]
+        args = _args(root)
         capsys.readouterr()
         assert score_check.main(args) == 0
-        clean = records.load(out / "k0.json")["comparisons"]
+        report = records.load(out / "k0.json")
+        _console(capsys, report)
+        clean = report["comparisons"]
         assert clean and all(row["pass"] for row in clean)
 
         changed, other = _perturb(scores)
+        _manifest(scores)
+        args[-1] = str(root / "perturbed")
         # Keep the same independent results while changing only the sealed reports.
-        monkeypatch.setattr(score_check, "recompute", lambda *args, **kwargs: deepcopy(reference))
+        monkeypatch.setattr(score_check, "recompute", lambda *args, **kwargs: reference)
         assert score_check.main(args) == 1
-        rows = records.load(out / "k0.json")["comparisons"]
+        report = records.load(root / "perturbed/k0.json")
+        _console(capsys, report)
+        rows = report["comparisons"]
         failures = {row["name"]: row for row in rows if not row["pass"]}
         assert set(failures) == changed | other
         for name in changed:
             assert abs(failures[name]["difference"]) == pytest.approx(1e-6)
-        console = capsys.readouterr()
-        assert console.out and not console.err
-        for row in failures.values():
-            for value in (row["reference"], row["reported"]):
-                if isinstance(value, str) or isinstance(value, float) and len(str(value)) > 10:
-                    assert str(value) not in console.out.split()
