@@ -1,0 +1,15 @@
+{
+ "replications": 200,
+ "errors": [],
+ "scores_all_finite": true,
+ "modes": 2600,
+ "modes_radius_ge_098": 406,
+ "largest_radius": 1.107,
+ "kept_min": 30,
+ "first_block_short": 43,
+ "kept_2_to_49_after_top_up": 4,
+ "blocks_max": 20,
+ "uncut": 0,
+ "hessian_floored": 0,
+ "optimiser_misses": 0
+}
