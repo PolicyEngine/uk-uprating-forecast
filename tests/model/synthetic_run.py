@@ -25,6 +25,7 @@ from uprating_model.inference import CELLS
 ORIGINS = (2010, 2011, 2012, 2017, 2020, 2022)
 FAILED = ("k0", "A0", 2012)  # Misses the gate twice.
 RERUN = ("k0", "A0M", 2011)  # Passes only on its rerun.
+FAIL_EVERY = ()  # Arms that miss the gate twice at every origin of seed set 0.
 DRAWS = 8
 _ARMS = {"A0": 0, "A0M": 1, "A1": 2, "A1prime": 3, "A1′": 3, "S5": 4}
 _SIGNALS = {"S2": 2, "S3": 3, "S4": 4}
@@ -47,6 +48,8 @@ def _short_fit(model, data, seed, **kwargs):
     """Run the real sampler briefly and script the gate (REGISTRATION.md, Fitting)."""
     here = [(cfg, arm, o) for cfg, arm, o in (FAILED, RERUN)
             if list(seed) == [95, o, _ARMS[arm], 0, 0]]
+    if any(list(seed)[2:] == [_ARMS[arm], 0, 0] for arm in FAIL_EVERY):
+        here = [FAILED]
     passes = [not here, here != [FAILED]]
     if not kwargs["reruns"]:
         passes = passes[1:]

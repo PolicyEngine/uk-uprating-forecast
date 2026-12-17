@@ -82,13 +82,19 @@ def _snapshot(out):
     return digests
 
 
-@pytest.mark.parametrize("failed_forward", [False, True], ids=["complete", "failed-A0"])
-def test_score_and_double(monkeypatch, tmp_path, triple_lock, failed_forward):
-    """Run all five sets, then extend and resume, with both scorers (REGISTRATION.md, Monte Carlo check)."""
+@pytest.mark.parametrize("case", ["complete", "failed-A0", "failed-S5"])
+def test_score_and_double(monkeypatch, tmp_path, triple_lock, case):
+    """Run all five sets, then extend and resume, with both scorers (REGISTRATION.md, Monte Carlo check).
+
+    failed-A0 fails the forward A0 fit; failed-S5 fails S5 at every origin of seed set 0 (Fitting).
+    """
+    failed_forward = case == "failed-A0"
     with TemporaryDirectory(dir=tmp_path) as directory:
         root = Path(directory)
         if failed_forward:
             monkeypatch.setattr(synthetic_run, "FAILED", ("fwd", "A0", 2026))
+        if case == "failed-S5":
+            monkeypatch.setattr(synthetic_run, "FAIL_EVERY", ("S5",))
         job = synthetic_run.install(monkeypatch, root, origins=ORIGINS, sets=5, draws=4, kept=8)
         # Keep the full seed sets, truncated shifts, the latest vintage and the CPI-only fits.
         fits = tuple(f for f in job.fits if f.s in (None, 14, 24))
@@ -124,6 +130,12 @@ def test_score_and_double(monkeypatch, tmp_path, triple_lock, failed_forward):
             assert results["doubled"] is bool(extra)
             _check_contrasts(out, results, cfg)
             _check_forward_beta(job.out, results, failed_forward)
+            if case == "failed-S5":
+                assert not any(records.load(job.out / f"fits/k0/S5/{o}.json")["passed"] for o in ORIGINS)
+                for treatment in ("measured", "suspended"):
+                    for metric in ("energy", "log"):
+                        row = results[cfg][treatment]["S5"][metric]
+                        assert row["cells"] == [] and row["arm"]["mean"] is None
             if not failed_forward:
                 # Force reconstruction on the base run. Also resume the complete doubled run.
                 expected = _snapshot(out)

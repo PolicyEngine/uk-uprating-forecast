@@ -1,10 +1,11 @@
 # Arm fits and forecast draws: choices the registration leaves open
 
-*Written 15 December 2026, after the pre-fit checks and the power simulation, and before any backtest fit, forecast draw
-or score on this paper's series. Two sets of earlier fits used real data: the A0M forward fit the power
-simulation needed (`data/POWER_HASHES.md`), and the sampler check's refits of B1, which reproduce posteriors
-already published (`data/validation.json`).* Each item names the registration's words it reads and the reading we
-take. A later change goes in `data/DEVIATIONS.md` with its date. `s` numbers are those of
+*Written 15 December 2026 and revised on 16 and 17 December after independent reviews, all after the pre-fit checks
+and the power simulation, and before any backtest fit, forecast draw or score on this paper's series. Two sets of
+earlier fits used real data: the A0M forward fit the power simulation needed (`data/POWER_HASHES.md`), and the
+sampler check's refits of B1, which reproduce posteriors already published (`data/validation.json`).* Each item
+names the registration's words it reads and the reading we take. This file's history holds each revision. A change
+made after the first backtest fit goes in `data/DEVIATIONS.md` with its date. `s` numbers are those of
 `docs/model_choices.md`. Items 6, 7, 8, 11, 12, 14, 17, 18, 20 and 22 include choices of ours beyond the
 registration's words.
 

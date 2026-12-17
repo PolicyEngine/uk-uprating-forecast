@@ -1,11 +1,12 @@
 # Scores and inference: choices the registration leaves open
 
-*Written 15 December 2026, before any backtest fit, forecast draw or score on this paper's series. Two sets of earlier
-fits used real data: the A0M forward fit the power simulation needed (`data/POWER_HASHES.md`), and the sampler
-check's refits of B1, which reproduce posteriors already published (`data/validation.json`).* Each item names the
-registration's words it reads and the reading we take. A later change goes in `data/DEVIATIONS.md` with its
-date. `s` numbers are those of `docs/model_choices.md`. Items 3, 7, 10, 11, 12, 14, 15, 17, 20 and 21 include
-choices of ours beyond the registration's words.
+*Written 15 December 2026 and revised on 16 and 17 December after independent reviews, all before any backtest fit,
+forecast draw or score on this paper's series. Two sets of earlier fits used real data: the A0M forward fit the
+power simulation needed (`data/POWER_HASHES.md`), and the sampler check's refits of B1, which reproduce posteriors
+already published (`data/validation.json`).* Each item names the registration's words it reads and the reading we
+take. This file's history holds each revision. A change made after the first backtest fit goes in
+`data/DEVIATIONS.md` with its date. `s` numbers are those of `docs/model_choices.md`. Items 3, 7, 10, 11, 12, 14,
+15, 17, 20 and 21 include choices of ours beyond the registration's words.
 
 1. **Energy score pairs.** N = 2n paths in n antithetic pairs. The second term averages ‖X_i − X_j‖ over the
    2n(n − 1) pairs i < j that are not mirrors, exactly, for every arm, variable set and treatment.
