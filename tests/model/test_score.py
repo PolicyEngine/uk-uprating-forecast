@@ -311,6 +311,15 @@ def test_refuse_unrelated_temporary(output, claimed):
     assert set(root.iterdir()) == before
 
 
+def test_finder_file_does_not_stop_a_resume(output):
+    """A score folder opened in Finder still resumes (Outputs)."""
+    root, start = output
+    start()
+    (root / score.FINDER).write_bytes(b"view settings")
+    start()
+    assert (root / score.FINDER).exists()
+
+
 def test_resume_removes_reserved_temporaries(output):
     """Only interrupted record and marker writes are disposable (Outputs)."""
     root, start = output

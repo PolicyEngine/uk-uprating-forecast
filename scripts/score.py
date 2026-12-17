@@ -47,6 +47,7 @@ SCORING_ONLY = {
 }
 MANIFEST = "manifest.sha256"
 REJECTED = "REJECTED.json"
+FINDER = ".DS_Store"  # Finder writes it when someone opens the folder. It is never published.
 OUTPUTS = ("scores.json", "beta.json", "contrasts.json", "forward.json", "provenance.json")
 TREATMENTS = ("measured", "suspended")
 VARIABLES = ("cpi", "earnings")
@@ -405,7 +406,7 @@ class _Output:
             if path.is_symlink():
                 raise ValueError("symlink in score output")
             name = path.relative_to(root).as_posix()
-            if not path.is_file() or name in (runs.LOCK, MANIFEST, REJECTED):
+            if not path.is_file() or name in (runs.LOCK, MANIFEST, REJECTED) or path.name == FINDER:
                 continue
             if records.is_temporary(path):
                 path.unlink()

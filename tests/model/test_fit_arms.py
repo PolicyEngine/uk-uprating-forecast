@@ -865,6 +865,18 @@ def test_extra_file_stops_publication(job):
     assert extra.exists() and not (job.out / "arms.json").exists()
 
 
+def test_finder_file_does_not_stop_publication(job):
+    """A folder opened in Finder still publishes, without that file (REGISTRATION.md, Outputs)."""
+    runs.claim(job.out, "arms", job.provenance, runner.ROOT)
+    finder = [job.out / "fits" / runner.FINDER, job.out / runner.FINDER]
+    finder[0].parent.mkdir()
+    for path in finder:
+        path.write_bytes(b"view settings")
+    assert runner.main(job.args) == 0
+    assert all(path.exists() for path in finder)
+    assert runner.FINDER not in (job.out / "manifest.sha256").read_text()
+
+
 def test_interrupted_manifest_and_doubling(job):
     """Repair a missing manifest without publishing unindexed doubled work (Outputs)."""
     runner.main(job.args)

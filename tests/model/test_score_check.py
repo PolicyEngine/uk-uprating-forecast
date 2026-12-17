@@ -188,7 +188,7 @@ CELL = "cells/k0/measured/S4/2010.json"
 
 def _small(monkeypatch, root, cfg="k0"):
     """Isolate publication checks with one invented origin (REGISTRATION.md, Outputs)."""
-    run = SimpleNamespace(identity={}, manifest="arms")
+    run = SimpleNamespace(identity={}, manifest="arms", fits=[], combos=[])
     cells = {f"{cfg}/measured/S4/2010": {
         str(h): {"energy": 1.0, "log": 2.0} for h in range(1, 5)
     }}
@@ -311,6 +311,28 @@ def test_extra_keys(monkeypatch, tmp_path):
         "cells/k0/measured/S4/2010/5", "scores/k0/measured/extra",
         "scores/k0/measured/S4/origins/2011", "scores/k0/measured/S4/origins/2010/cells/3",
         "contrasts/k0/measured/extra", *(f"contrasts/k0/measured/S4/energy/{g}/extra" for g in groups)}
+
+
+def test_exports_keep_unscored_arms_and_origins():
+    """An arm whose fits all failed, and an origin a signal leaves uncovered, stay listed (Signals)."""
+    masks = {"S4": {(2010, 1)}}
+    cells = {"k0/measured/S4/2010": {"1": {"energy": 1.0}}, "k0/measured/S4/2011": {"1": {"energy": 2.0}}}
+    exported = score_check._exports(cells, masks, {"S4", "S5"})
+    assert exported["measured"] == {"S5": {"origins": {}}, "S4": {"origins": {
+        "2010": {"cells": {"1": {"energy": 1.0}}}, "2011": {"cells": {}}}}}
+    assert exported["suspended"] == {"S4": {"origins": {}}, "S5": {"origins": {}}}
+
+
+@pytest.mark.parametrize("inside", ["run", "scores"])
+def test_out_outside_both_folders(monkeypatch, tmp_path, capsys, inside):
+    """Never write a record where the fitter or the scorer would find it (Outputs)."""
+    _small(monkeypatch, tmp_path)
+    args = _args(tmp_path)
+    args[args.index("--out") + 1] = str(tmp_path / inside / "check")
+    before = sorted(tmp_path.rglob("*"))
+    assert score_check.main(args) == 1
+    assert sorted(tmp_path.rglob("*")) == before
+    assert capsys.readouterr().out.count("\n") == 1
 
 
 def test_stored_run(monkeypatch, tmp_path, capsys):

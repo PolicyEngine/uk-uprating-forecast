@@ -56,6 +56,7 @@ SIGNAL_FILES = {
 }
 # CPI cells by horizon for the alternative forward windows (data/SIGNAL_FAMILY.md).
 S3_COVERAGE = {"eight_month": {2: 8, 3: 12, 4: 13}, "september": {3: 10, 4: 13}}
+FINDER = ".DS_Store"
 
 
 def _provenance():
@@ -351,7 +352,8 @@ class _Store:
             name = path.relative_to(self.out).as_posix()
             if path.is_symlink():
                 raise ValueError(f"symlink under --out: {name}")
-            if not path.is_file() or name in ("manifest.sha256", runs.LOCK):
+            # Finder writes this when someone opens the folder. It is never published.
+            if not path.is_file() or name in ("manifest.sha256", runs.LOCK) or path.name == FINDER:
                 continue
             if name not in self.hashes:
                 raise ValueError(f"unexpected file: {name}")

@@ -447,18 +447,26 @@ def _signal_masks():
     return masks
 
 
-def _exports(cells, masks):
-    """Project internal scores onto the registered publication (REGISTRATION.md, Signals)."""
-    exported = {t: {} for t in TREATMENTS}
+def _exports(cells, masks, arms=()):
+    """Project internal scores onto the registered publication (REGISTRATION.md, Signals).
+
+    Every scored arm is listed, with no origins if no fit passed, and an origin keeps its
+    whole-path statistics even where a signal covers none of its horizons.
+    """
+    exported = {t: {arm: {"origins": {}} for arm in arms} for t in TREATMENTS}
     for key, horizons in cells.items():
         _, treatment, arm, origin = key.split("/")
         if arm in ("S2", "S3", "S4"):
             horizons = {h: row for h, row in horizons.items() if (int(origin), int(h)) in masks[arm]}
-            if not horizons:
-                continue
         origins = exported[treatment].setdefault(arm, {"origins": {}})["origins"]
         origins[origin] = {"cells": horizons}
     return exported
+
+
+def _arms(run, cfg):
+    """Name every arm scored in a set, whether or not any of its fits passed (Scores)."""
+    return ({f.arm for f in run.fits if f.cfg == cfg}
+            | {c.arm for c in run.combos if c.cfg == cfg and c.base_cfg == cfg})
 
 
 def recompute(run, cfg, kappas, masks=None):
@@ -594,7 +602,7 @@ def _check(args):
         key = path.relative_to(args.scores / "cells").with_suffix("").as_posix()
         if key not in cells:
             comparisons.compare("cells/" + key + "/unexpected", MISSING, True)
-    for treatment, arms in _exports(cells, masks).items():
+    for treatment, arms in _exports(cells, masks, _arms(run, cfg)).items():
         comparisons.compare(f"scores/{cfg}/{treatment}", arms,
                             summary[cfg].get(treatment), exact=True)
         comparisons.compare(f"contrasts/{cfg}/{treatment}", contrasts[cfg][treatment],
@@ -620,6 +628,12 @@ def main(argv=None):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--doubled", action="store_true")
     args = parser.parse_args(argv)
+    out = args.out.resolve()
+    if any(out.is_relative_to(p) or p.is_relative_to(out)
+           for p in (args.arms.resolve(), args.scores.resolve())):
+        # A record inside the draws or the scores would stop their programs on resume.
+        _print_counts(Counter(), 1, 0.0)
+        return 1
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", RuntimeWarning)
