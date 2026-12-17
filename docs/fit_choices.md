@@ -5,16 +5,16 @@ or score on this paper's series. Two sets of earlier fits used real data: the A0
 simulation needed (`data/POWER_HASHES.md`), and the sampler check's refits of B1, which reproduce posteriors
 already published (`data/validation.json`).* Each item names the registration's words it reads and the reading we
 take. A later change goes in `data/DEVIATIONS.md` with its date. `s` numbers are those of
-`docs/model_choices.md`. Items 6 (the months behind earlier years' readings in C), 7 (a fit with no retained
-draw), 8 (the pilot, threshold and Gibbs lengths), 11, 14 and 17 (what doubles) include choices of ours beyond
-the registration's words.
+`docs/model_choices.md`. Items 6, 7, 8, 11, 12, 14, 17, 18, 20 and 22 include choices of ours beyond the
+registration's words.
 
 1. **Which arms take seed sets 1–4.** "Sets k = 1–4 vary both the sampler seeds and the path seeds", and the
    Monte Carlo check runs on the primary statistic and on every log-score contrast: A0, A0M, A1′ and S5's
    bridge model, with every combination built on them. A1 is a reproduction check and runs at k = 0.
 2. **The A0M forward fit is the power simulation's.** It has the same seed, [20261201, 2026, 1, 0], data and
    sampler, so we reuse its draws, checked against the SHA-256 in `data/POWER_HASHES.md`. No data file it read
-   has changed since.
+   has changed since: five sit in the triple lock checkout at the same pinned commit, and the sixth,
+   `data/dates/vintage_needed.csv`, is byte for byte the copy it read.
 3. **Which arms each sensitivity refits.** Start years: A0 and A0M. σ median, m_e's prior, the other vintage
    and ν fixed at 30: A0, A0M, S5 and A1′. atanh ρ centred at 0.4: A0, A0M and S5, since that is already A1′'s
    prior. Information at EFO publication: A0M and S5. The CPI-only reading: A0M.
@@ -24,8 +24,9 @@ the registration's words.
 6. **C's draws.** "The mean over the current origin's base-arm draws": the 2,500 draws whose paths are scored.
    The Laplace form in `docs/power_choices.md` (A2) belongs to the power simulation alone. For each earlier
    year, C conditions A0M's scale w(t) on that year's readings as the current origin's data set holds them: in
-   the months the current origin's z(o) rule sets, for every year (at 2021, December CPI and September–November
-   pay), not the months each earlier origin's own fit used.
+   the months the current origin's z(o) rule sets, for every year, not the months each earlier origin's own fit
+   used. At 2021 those are December CPI and September–November pay in the main configuration, and January CPI
+   and October–December pay under s = 16.
 7. **An origin whose fit fails the gate twice**, or keeps no draw below the spectral-radius cut, gives no
    forecast, so its cells leave β's likelihood at later origins in that configuration as well as every
    contrast. A forward fit that misses the gate leaves no forward distribution and no β mapping for its base,
@@ -75,19 +76,27 @@ the registration's words.
     so anyone can check that nothing else changed.
 19. **The checkout's path.** "Records the path in `provenance.json`": we check the full path at every start and
     record it relative to the pinned checkout, with that checkout's commit, because these files are public.
-20. **Reading the inputs.** The runner loads every input file before the first fit, between two checks of all their
-    hashes against the run's record, and every later step uses those copies. B1's file inventory comes from a second
-    read of the same files by the frozen loader, so an edit made and undone between the two reads would escape both
-    checks; nobody edits the run's checkout while it runs. Before any fit the runner also checks each signal's
-    covered cells against `data/signal_family.csv` and `data/SIGNAL_FAMILY.md`, and the imported A0M forward fit's
-    record and draws against SHA-256 values fixed in the code. It compares the code, the inputs and the package
-    versions with the run's record again before each step and before it publishes. A change of operating system
-    version does not stop a resumed run. It could alter the last digits of later results, so each record names the
-    system it ran under; the imported forward fit's record predates that field and names none.
-21. **Each record's inputs.** A record lists the SHA-256 of the files its own fit read. Some results also rest on
-    files an earlier origin read: β at every origin learns from earlier origins' forecasts, and at 2022 under
-    s = 16 from 2020's changed one. Those files sit in the earlier records' inventories, and the run's input digest
-    covers every file.
+20. **Reading the inputs.** The runner loads every input file before the first fit, between two checks of their
+    hashes against the run's record, and every later step uses those copies. The files it reads from the triple lock
+    checkout are held by that checkout's pinned commit and a check that its tree is clean, not by the run's input
+    digest. B1's file inventory comes from a second read of the same files by the frozen loader, so an edit made and
+    undone between the two reads would escape both checks; nobody edits the run's checkout while it runs. Before any
+    fit the runner also checks each signal's covered cells against `data/signal_family.csv` (for S3's two
+    alternative windows, the number of covered cells at each horizon that `data/SIGNAL_FAMILY.md` fixes), and the
+    imported A0M forward fit's record and draws against SHA-256 values fixed in the code. It compares the code, the
+    inputs and the package versions with the run's record again before each step and before it publishes. A change
+    of operating system version does not stop a resumed run. It could alter the last digits of later results, so
+    each record names the system it ran under. The imported forward fit's own record predates that field, so its
+    original provenance names none; the run's copy names the system that imported it.
+21. **Each record's inputs.** A record lists the SHA-256 of the files its own fit read; for the imported forward
+    fit, the files the runner read when it imported it, which item 2 checks against the fit's own. Some results
+    also rest on files an earlier origin read: β at every origin learns from earlier origins' forecasts, and at
+    2022 under s = 16 from 2020's changed one. Those files sit in the earlier records' inventories. The run's input
+    digest covers every file in `data/dates` and `data/compiled`; item 20 says how the rest are held.
 22. **The output folders.** The runner and the scorer each refuse a new folder that holds anything but their own
-    writers' temporaries, delete only those, and stop on any file their index does not list. Each file's hash in
-    the index comes from the bytes the program wrote.
+    writers' temporaries, delete only those, and stop on any file their index does not list, except the
+    `.DS_Store` file Finder writes when someone opens a folder, which they never publish. The runner takes the hash
+    of each file it writes from the bytes it wrote. On a resume it takes earlier files' hashes from the bytes it
+    reads back once their seals pass, and the scorer hashes its files from disk when it writes its manifest, so a
+    file someone re-sealed between runs would enter a new manifest. The arms manifest's digest, committed before
+    any score, anchors the draws.
