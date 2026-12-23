@@ -151,8 +151,8 @@ Its May–July 2021 row reads 8.3, first released on 14 September 2021, as the r
 
 Across the 132 archived D7G7 versions, no month from 1997 on takes more than one value. Version 38
 (19 December 2018) revised ten monthly rates from 1991 to 1996. Of the months the arms need
-(`dates/vintage_needed.csv`), only September 1993 is among them: 3.0 in versions 1–37, 3.1 from version 38
-(`DEVIATIONS.md` entry 4). CZBH (RPI) takes one value per month in every version.
+(`dates/vintage_needed.csv`), two are among them: September 1993 (3.0 in versions 1–37, 3.1 from version 38)
+and January 1996 (2.7, then 2.6) (`DEVIATIONS.md` entry 4). CZBH (RPI) takes one value per month in every version.
 
 ONS released the January CPI figures for 2010–2015 between 12 and 18 February of each year
 (`compiled/ons_early_cpi_dates.csv`, one machine reading of each release page's "Released:" line). Each date

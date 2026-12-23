@@ -29,7 +29,7 @@ deviations list repeats every entry.
   OBR finalised the forecast): 2021 from 26 to 8 February, 2022 from 18 March to 25 February. At 2014 and
   2016 the date does not change.
 - **Containment.** `information_dates.csv` publishes both readings' dates side by side, with each date's
-  quoted sentence, file and line. The 2021 foreword states that the forecast closed before the fourth-quarter
+  quoted sentence, file and line. Chapter 2 of the 2021 document states that the forecast closed before the fourth-quarter
   labour market data came out, which agrees with 8 February. 2010's foreword gives no finalisation date: its
   date is the publication date of the OBR's pre-Budget report, 14 June 2010. Every 2010 selection (S2, S3,
   S4 and z) is the same for any date from 1 to 21 June 2010.
@@ -98,3 +98,14 @@ deviations list repeats every entry.
   when fewer than 50 of the 500 draws fall below the cut, further blocks of 500 continue the stream
   until 50 are kept or 20 blocks are drawn, and below two kept draws C uses the first 500 without the
   cut.
+
+## 7. Terminal-gap statistics: reported in the data release, not in the paper's text
+
+- **Required.** Secondary scores: "the rule statistics, per origin: `candidate_score` ... with C4's
+  central-50% statistics and summaries". Some of these fields measure the gap after four upratings between
+  the pension under today's rule and under another rule.
+- **What happened.** On 23 December 2026, while drafting, we decided to leave those terminal-gap fields out
+  of the paper's text and tables, because the paper compares no policies. A first scoring run had finished on
+  22 December 2026. Nobody had read its results.
+- **Containment.** The released score files keep every one of these fields, and the paper says where to find
+  them. The paper still prints the annual-gap, lead-change and floor statistics. No verdict uses any of them.
