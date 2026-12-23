@@ -1,4 +1,4 @@
-# Deviations from the registration in the data step
+# Deviations from the registration
 
 Each entry says what the registration required, what happened, and how we contained it. The paper's
 deviations list repeats every entry.
@@ -29,7 +29,7 @@ deviations list repeats every entry.
   OBR finalised the forecast): 2021 from 26 to 8 February, 2022 from 18 March to 25 February. At 2014 and
   2016 the date does not change.
 - **Containment.** `information_dates.csv` publishes both readings' dates side by side, with each date's
-  quoted sentence, file and line. The 2021 foreword states that the forecast closed before the fourth-quarter
+  quoted sentence, file and line. Chapter 2 of the 2021 document states that the forecast closed before the fourth-quarter
   labour market data came out, which agrees with 8 February. 2010's foreword gives no finalisation date: its
   date is the publication date of the OBR's pre-Budget report, 14 June 2010. Every 2010 selection (S2, S3,
   S4 and z) is the same for any date from 1 to 21 June 2010.
@@ -74,3 +74,38 @@ deviations list repeats every entry.
   September–November readings for 2001–2008) carry the label "earliest available, not real time". The
   registration gave the 2005 series only as an example, and under either reading no pre-2010 value is real
   time.
+
+## 6. Power simulation: β's error covariance in the plug-in pipeline carries parameter spread
+
+- **Required.** Power simulation: "Each replication uses plug-in estimation (posterior mode, Gaussian
+  shocks, 2,000 draws per cell)", with the limit that "plug-in estimation omits parameter uncertainty, so
+  C, the error covariance in β's likelihood, is smaller and β learns faster than in the real pipeline".
+  A2 and A2M define C as the mean of C_d over an origin's draws plus each cell's var μ.
+- **What happened.** At a single draw, C is singular from the 2015 origin, not just smaller. For
+  adjacent origins scoring the same target, the error differences at h = 2, 3 and 4 are rows of
+  Φ^(h − 1) applied to the same two shocks, and the Cayley–Hamilton theorem makes them dependent at any
+  one Φ. The residuals, which come from a different mode at each origin, do not satisfy those
+  constraints, so β's closed-form update is undefined. The code review of the power simulation found
+  this on synthetic data, before any fit on this paper's series.
+- **Containment.** On 14 December 2026, before the data-generating fit, any power replication or any
+  score, `docs/power_choices.md` amendment A2 replaced item 8. The plug-in keeps the mode for its
+  predictive draws and their mean, and builds C in its registered form over 500 draws from the Laplace
+  approximation about each mode. A pilot on synthetic data compared six treatments of C with the
+  registered MCMC pipeline on the same synthetic histories. The Laplace C tracked it best: test-B Δ̄
+  correlations of 0.978 and 0.997, the same sign in 20 of 20 replications, and median β posterior SDs
+  (each weight at the 2018 and 2022 origins) 0.93 to 0.96 of MCMC's. The plug-in check, run as
+  registered, measures what remains of the approximation. Amendment A6 covers a mode near a unit root:
+  when fewer than 50 of the 500 draws fall below the cut, further blocks of 500 continue the stream
+  until 50 are kept or 20 blocks are drawn, and below two kept draws C uses the first 500 without the
+  cut.
+
+## 7. Terminal-gap statistics: reported in the data release, not in the paper's text
+
+- **Required.** Secondary scores: "the rule statistics, per origin: `candidate_score` ... with C4's
+  central-50% statistics and summaries". Some of these fields measure the gap after four upratings between
+  the pension under today's rule and under another rule.
+- **What happened.** On 23 December 2026, while drafting, we decided to leave those terminal-gap fields out
+  of the paper's text and tables, because the paper compares no policies. A first scoring run had finished on
+  22 December 2026. Nobody had read its results.
+- **Containment.** The released score files keep every one of these fields, and the paper says where to find
+  them. The paper still prints the annual-gap, lead-change and floor statistics. No verdict uses any of them.

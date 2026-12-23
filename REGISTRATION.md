@@ -331,3 +331,8 @@ Each changes one thing and refits:
 ## Changes
 
 Nothing above changes after any score exists. We fix a coding error found later in a commit that says so, with every affected figure before and after. We record anything else as a new dated paragraph below this section that states what changed, why, and the figures before and after. A dated change never replaces the registered primary verdict: we always compute and report that verdict first, and label changed analyses as changes. The power simulation's result changes nothing above except through the calibration rule registered in advance. We add literature read after the commit here, with its date.
+
+**23 December 2026.** A first scoring run had finished on 22 December 2026, and nobody had read its results.
+
+- *Literature read after the commit.* While drafting the paper we read two studies that `LITERATURE.md` does not list: Aikman and co-authors (2026), a Bank of England technical paper that scores the Bank's fan charts against quantile regressions and a Bayesian vector autoregression, and McDougall (2026), which scores a time-varying-volatility model of UK inflation against an autoregression. We also read in full several papers that `LITERATURE.md` lists from abstracts. None changes anything above.
+- *Terminal-gap statistics.* The paper's text leaves out the secondary statistics on the gap after four upratings between two uprating rules, because the paper compares no policies. The data release keeps them (`data/DEVIATIONS.md`, entry 7). They feed no verdict, so no figure changes.

@@ -151,8 +151,8 @@ Its May–July 2021 row reads 8.3, first released on 14 September 2021, as the r
 
 Across the 132 archived D7G7 versions, no month from 1997 on takes more than one value. Version 38
 (19 December 2018) revised ten monthly rates from 1991 to 1996. Of the months the arms need
-(`dates/vintage_needed.csv`), only September 1993 is among them: 3.0 in versions 1–37, 3.1 from version 38
-(`DEVIATIONS.md` entry 4). CZBH (RPI) takes one value per month in every version.
+(`dates/vintage_needed.csv`), two are among them: September 1993 (3.0 in versions 1–37, 3.1 from version 38)
+and January 1996 (2.7, then 2.6) (`DEVIATIONS.md` entry 4). CZBH (RPI) takes one value per month in every version.
 
 ONS released the January CPI figures for 2010–2015 between 12 and 18 February of each year
 (`compiled/ons_early_cpi_dates.csv`, one machine reading of each release page's "Released:" line). Each date
@@ -164,3 +164,18 @@ precedes its origin's information date, so z reads January CPI at origins 2010�
 o − 1, and, as the registered sensitivity, over 2011 to o − 1 at origins 2012–2022. Every September it uses
 (2000–2021) takes one value in all archived versions of both series, so the as-published and latest
 vintages give the same wedge; the script fails otherwise.
+
+## Sensitivity: quarterly f(o, h), not tested on this record
+
+The registration sets f to each origin's third-quarter CPI and second-quarter earnings growth, "from that
+EFO's economy tables", and reports the sensitivity "not tested" if they cannot be compiled for all 13 origins.
+We could not compile them for June 2010 from the documents we could open, and two workbooks stayed closed to
+us.
+- The June 2010 Budget's supplementary material (22 June 2010) prints CPI inflation for the second and fourth
+  quarters only (Table 1.7A). Its CPI chart's note says forecasts are for every second quarter.
+- It prints average earnings growth by year only (Table 1.8), as Annex C of the Budget does.
+- The OBR's site lists two further 2010 workbooks, the Budget's forecast tables and a supplementary file dated
+  22 October 2013. Our requests for them, and for the 2011–2022 economy tables through the same kind of link,
+  returned "You do not have permission to access this download". We did not open any of them.
+
+We substitute nothing, and no quarterly value was compiled for any origin.

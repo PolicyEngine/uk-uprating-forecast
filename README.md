@@ -9,6 +9,8 @@ This study forecasts the two inputs to the UK State Pension's annual uprating to
   series and signals, and `dates/` the information dates, selections and vintage choice. `CHECKS.md` and
   `DEVIATIONS.md` record the checks and the departures from the registration, and
   [data/SOURCES.md](data/SOURCES.md) credits each source.
+- [paper/](paper/) turns a scoring run into the paper's tables, figures and sentences. We wrote it and tested it
+  on made-up scores (`tests/paper/`) before reading any real score.
 
 Later commits add the analysis code and results. The registration's Changes section governs any change to what it registers.
 

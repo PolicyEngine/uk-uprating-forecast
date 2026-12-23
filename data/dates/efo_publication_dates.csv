@@ -1,0 +1,14 @@
+origin,efo_published,source_url,z_cpi_month,z_cpi_first_release,z_kac3_month,z_kac3_first_release,jan_cpi_first_release,octdec_kac3_first_release,both_public_at_efo
+2010,2010-06-22,https://obr.uk/efo/budget-2010/,2010-01,2010-02-16,2009-12,2010-02-17,2010-02-16,2010-02-17,True
+2011,2011-03-23,https://obr.uk/efo/economic-and-fiscal-outlook-march-2011/,2011-01,2011-02-15,2010-12,2011-02-16,2011-02-15,2011-02-16,True
+2012,2012-03-21,https://obr.uk/efo/economic-and-fiscal-outlook-march-2012/,2012-01,2012-02-14,2011-12,2012-02-15,2012-02-14,2012-02-15,True
+2013,2013-03-20,https://obr.uk/efo/economic-and-fiscal-outlook-march-2013/,2013-01,2013-02-12,2012-12,2013-02-20,2013-02-12,2013-02-20,True
+2014,2014-03-19,https://obr.uk/efo/economic-fiscal-outlook-march-2014/,2014-01,2014-02-18,2013-12,2014-02-19,2014-02-18,2014-02-19,True
+2015,2015-03-18,https://obr.uk/efo/economic-fiscal-outlook-march-2015/,2015-01,2015-02-17,2014-12,2015-02-18,2015-02-17,2015-02-18,True
+2016,2016-03-16,https://obr.uk/efo/economic-fiscal-outlook-march-2016/,2016-01,2016-02-16,2015-12,2016-02-17,2016-02-16,2016-02-17,True
+2017,2017-03-08,https://obr.uk/efo/economic-fiscal-outlook-march-2017/,2017-01,2017-02-14,2016-12,2017-02-15,2017-02-14,2017-02-15,True
+2018,2018-03-13,https://obr.uk/efo/economic-fiscal-outlook-march-2018/,2018-01,2018-02-13,2017-12,2018-02-21,2018-02-13,2018-02-21,True
+2019,2019-03-13,https://obr.uk/efo/economic-fiscal-outlook-march-2019/,2019-01,2019-02-13,2018-12,2019-02-19,2019-02-13,2019-02-19,True
+2020,2020-03-11,https://obr.uk/efo/economic-and-fiscal-outlook-march-2020/,2019-12 (fallback),2020-01-15,2019-12,2020-02-18,2020-02-19,2020-02-18,True
+2021,2021-03-03,https://obr.uk/efo/economic-and-fiscal-outlook-march-2021/,2020-12 (fallback),2021-01-20,2020-11 (fallback),2021-01-26,2021-02-17,2021-02-23,True
+2022,2022-03-23,https://obr.uk/efo/economic-and-fiscal-outlook-march-2022/,2022-01,2022-02-16,2021-12,2022-02-15,2022-02-16,2022-02-15,True
