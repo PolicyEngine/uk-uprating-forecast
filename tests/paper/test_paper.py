@@ -73,7 +73,7 @@ def test_doubled_pointers(runs):
     assert r.primary_cfg == "k0d" and r.primary is r.contrasts["k0d"]["measured"][PRIMARY]["energy"]
     assert r.log("measured", PRIMARY)["arm"]["draws"] == 5000
     assert r.energy("measured", "S2") is r.contrasts["k0"]["measured"]["S2"]["energy"]
-    assert "So we doubled. The main comparison, its two rows" in r.doubling()
+    assert "So we doubled. The main comparison with 2021 pay growth at 8.3%, its two rows" in r.doubling()
     # One quantity, one value: the weights and the bounded-weight row follow the main comparison.
     mean = r.beta["k0d"]["measured"]["A2M"]["2022"]["cpi"]["mean"][0]
     assert f"| OBR, latest readings (A2M) | CPI | 2022 | {number(mean)} (" in tables.weights(r)[0]
@@ -192,14 +192,15 @@ def test_failed_fits_are_named(runs):
     """The note counts the cells each comparison lost (REGISTRATION.md, Convergence gate)."""
     assert tables.failed_note(_results(runs["plain"])) == ""
     note = tables.failed_note(_results(runs["fit failed"]))
-    assert "Main: combined against OBR-free, latest readings (A2M − A0M) loses 4 cells at 2012" in note
-    assert "annual history (A2 − A0) loses" not in note
+    assert "drop their cells: A0M at 2012 (main)." in note
+    assert "Main: combined against OBR-free, latest readings (A2M − A0M), 4 cells at 2012" in note
+    assert "annual history (A2 − A0)," not in note and "A0M over 48" in note
 
 
 def test_forecasts_differ_in_every_column(runs):
     """The made-up forecasts must differ, or a wrong lookup would pass."""
     lines = tables.scores(_results(runs["plain"])).splitlines()[2:9]
-    assert len({x.split("|", 2)[2] for x in lines}) == 7
+    assert all(len(set(column)) > 1 for column in zip(*(x.split("|")[1:-1] for x in lines)))
 
 
 def _heights(axis):
@@ -244,6 +245,14 @@ def test_figures_show_the_values(runs):
 def test_figures_draw(runs):
     """Each figure draws, and a failed fit leaves a gap."""
     history = {y: (2.0, 4.0) for y in range(2005, 2027)}
+    r = Results(runs["fit failed"], made_up.extracts(missing=(2014,)))
+    figure = figures.weights(r)
+    drawn = figure.axes[0].containers[0][0].get_ydata()
+    assert np.isnan(drawn).tolist() == [o == 2012 for o in range(2010, 2023)]
+    figures.plt.close(figure)
+    figure = figures.forecasts(r, history)
+    assert [len(axis.texts) for axis in figure.axes] == [0, 1, 0, 0, 0, 1, 0, 0]
+    figures.plt.close(figure)
     for state in ("plain", "fit failed"):
         r = _results(runs[state])
         for figure in (figures.years(r), figures.weights(r), figures.forward(r),

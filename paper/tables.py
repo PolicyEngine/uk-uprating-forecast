@@ -605,19 +605,39 @@ def _pair_note(r, base, label):
             f"“{row['verdict'] or 'no outcome'}”, which {supported}.")
 
 
+def _lost(cells):
+    origins = listing(str(o) for o in sorted({o for o, _ in cells}))
+    return f"{len(cells)} cell{'' if len(cells) == 1 else 's'} at {origins}"
+
+
 def failed_note(r):
-    """Say which fits failed and which cells each comparison lost, or nothing."""
+    """Name every failed fit and the cells each printed row lost, or say nothing."""
+    from .extract import group
+
     if not r.failed:
         return ""
-    lost = []
-    for name in COMPARED:
-        cells = r.energy("measured", name)["dropped"]
-        if cells:
-            origins = sorted({o for o, _ in cells})
-            lost.append(f"{COMPARISONS[name]} loses {len(cells)} cells at "
-                        f"{listing(str(o) for o in origins)}")
-    return ("Some fits missed the convergence standards twice, so their cells leave every comparison that "
-            f"uses them. {'; '.join(lost)}.")
+    fits = []
+    for name in r.failed:
+        kind, arm = group(name)
+        fits.append(f"{LABELS.get(arm, arm)} at {name.rsplit('/', 1)[1]} ({GROUPS[kind].lower()})")
+    text = f"These fits missed the convergence standards twice, so we drop their cells: {listing(fits)}."
+    energy = {n: r.energy("measured", n)["dropped"] for n in COMPARED}
+    lost = [f"{COMPARISONS[n]}, {_lost(cells)}" for n, cells in energy.items() if cells]
+    lost += [f"{COMPARISONS[n]} on the log score, {_lost(cells)}" for n in COMPARED
+             if (cells := r.log("measured", n)["dropped"]) and cells != energy[n]]
+    for s, label in SENSITIVITIES:
+        if label:
+            name = "S3" if s in ("18", "19", "20") else PRIMARY
+            cells = _variation(r, s, name)["dropped"]
+            if cells and cells != energy[name]:
+                lost.append(f"variation {int(s)}, {_lost(cells)}")
+    if lost:
+        text += f" Rows that lose cells: {'; '.join(lost)}."
+    table = r.scores["k0"]["measured"]
+    short = [f"{LABELS[a]} over {len(table[a]['scored'])}" for a in FORECASTS if len(table[a]["scored"]) < 52]
+    if short:
+        text += f" @tbl-scores averages {listing(short)} cells and the other forecasts over 52."
+    return text
 
 
 def forward_full(r):

@@ -317,12 +317,14 @@ class Results:
                 if main["sd"] is not None else f"The main check could not run: {main['reason']}. ")
         n = sum(row[2] == "log" for row in over)
         text += (f"Of the {len(logs)} log-score differences, {n if n else 'none'} went over "
-                 f"{'its limit' if n == 1 else 'their limits'}. ")
+                 f"{'its limit' if n in (0, 1) else 'their limits'}. ")
         if not over:
             return text + "We did not double, and every number uses the original draws."
         if self.primary_cfg == "k0d":
-            text += ("So we doubled. The main comparison, its two rows with a fixed and a bounded weight, "
-                     "its learned weights and the forecasts we chart for it use the doubled draws")
+            text += "So we doubled. " if n else "We doubled because the main difference went over. "
+            text += ("The main comparison with 2021 pay growth at 8.3%, its two rows with a fixed and a "
+                     "bounded weight, its learned weights and the forecasts we chart for it use "
+                     "the doubled draws")
             text += ("; so does each log-score difference that went over its limit. " if n else ". ")
             text += "Every other number uses the original draws."
         else:

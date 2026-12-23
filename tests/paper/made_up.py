@@ -57,13 +57,14 @@ def _encompassing(rng):
     return contrasts.encompassing(systems)
 
 
-def build(seed=0, *, shift=0.0, noise=0.0, doubled=False, late=0.0, surge=0.0, dropped=(), empty=(),
-          no_forward=False):
+def build(seed=0, *, shift=0.0, noise=0.0, log_noise=None, doubled=False, late=0.0, surge=0.0,
+          dropped=(), only=(), empty=(), no_forward=False):
     """Return the five files.
 
     shift moves the main comparison's difference, late adds to it at origins from 2016 and surge in
-    2021-23. noise separates the five seed sets. dropped lists (arm, origin) fits that failed, and
-    empty lists signals with no cell left.
+    2021-23. noise separates the five seed sets, and log_noise does so for the log score alone.
+    dropped lists forecasts (arm, origin) lost in every set and only lists (cfg, arm, origin) lost in
+    one. empty lists signals with no cell left.
     """
     rng = np.random.default_rng([95, 23, seed])
     schedule = _schedule(doubled)
@@ -74,10 +75,12 @@ def build(seed=0, *, shift=0.0, noise=0.0, doubled=False, late=0.0, surge=0.0, d
     for cfg, arms in schedule.items():
         for arm in sorted(arms):
             offset = offsets[arm]
+            flip = np.random.default_rng([95, 26, *map(ord, cfg + arm)])
+            chance = flip.uniform(0, 0.5)
             for t in score.TREATMENTS:
                 table = cells[cfg, t, arm] = {}
                 for o in range(2010, 2023):
-                    if (arm, o) in dropped or (arm in empty):
+                    if (arm, o) in dropped or (cfg, arm, o) in only or arm in empty:
                         continue
                     source = base[t, o]
                     bump = shifts[arm] + 0.01 * sum(map(ord, cfg)) / 100
@@ -86,7 +89,11 @@ def build(seed=0, *, shift=0.0, noise=0.0, doubled=False, late=0.0, surge=0.0, d
                     for h in range(1, 5):
                         cell = row["cells"][str(h)]
                         i = 4 * (o - 2010) + h - 1
-                        move = offset[i] + rng.normal(0, noise)
+                        move = offset[i]
+                        cell["energy"] += rng.normal(0, noise)
+                        cell["log"] += rng.normal(0, noise if log_noise is None else log_noise)
+                        cell["inside_80"] = [None if x is None else bool(x) ^ bool(flip.random() < chance)
+                                             for x in cell["inside_80"]]
                         if arm == "A2M":
                             move += shift + late * (o >= 2016) + surge * (2021 <= o + h <= 2023)
                         cell["energy"] += move
@@ -128,19 +135,20 @@ def build(seed=0, *, shift=0.0, noise=0.0, doubled=False, late=0.0, surge=0.0, d
             for arm in arms:
                 if arm in ("A2", "A2M", "S2", "S3", "S4"):
                     for o in range(2010, 2023):
-                        if (arm, o) in dropped:
+                        if (arm, o) in dropped or (cfg, arm, o) in only:
                             continue
                         weights[cfg][t][arm][str(o)] = {v: {
                             "mean": rng.normal(0.5, 0.2, 4).tolist(), "sd": [0.5, 0.4, 0.3, 0.2]}
                             for v in ("cpi", "earnings")}
     provenance = {"manifest_sha256": hashlib.sha256(b"made up").hexdigest(),
-                  "failed_fits": [f"fits/k0/{a}/{o}" for a, o in dropped if a in ("A0", "A0M")],
+                  "failed_fits": [f"fits/{c}/{a}/{o}" for c, a, o in
+                                  (*(("k0", *x) for x in dropped), *only) if a in ("A0", "A0M")],
                   "score": {"code": {"commit": "c" * 40}, "inputs": {"digest": "d" * 64}}}
     return {"scores": file(**scores), "contrasts": file(**results), "beta": file(**weights),
             "forward": file(**paths), "provenance": file(**provenance)}
 
 
-def extracts(seed=0, doubled=False):
+def extracts(seed=0, doubled=False, failed=(), missing=()):
     """Diagnostics and percentiles in the layout of paper/extract.py."""
     rng = np.random.default_rng([95, 24, seed])
     row = dict(worst_rhat=1.004, smallest_ess_bulk=2100.4, smallest_ess_tail=1800.2,
@@ -148,13 +156,15 @@ def extracts(seed=0, doubled=False):
     fits = [dict(group=g, arm=a, fits=13, reruns=1, rerun_passed=1, failed=0, **row)
             for g in ("main", "seeds", "sensitivity", *(("doubled",) if doubled else ()))
             for a in ("A0", "A0M", "A1prime", "S5")]
+    for cfg, arm, _ in failed:
+        fits[["A0", "A0M", "A1prime", "S5"].index(arm) + 8 * ("-s" in cfg)]["failed"] += 1
     fits += [dict(group="forward", arm=a, fits=2, reruns=0, rerun_passed=0, failed=0, **row)
              for a in ("A0", "A0M")]
 
     def table():
         return {str(o): {str(h): {v: dict(zip(("p05", "p10", "p25", "p50", "p75", "p90", "p95"),
                                               sorted(rng.normal(3, 1.5, 7)))) for v in ("cpi", "earnings")}
-                         for h in range(1, 5)} for o in range(2010, 2023)}
+                         for h in range(1, 5)} for o in range(2010, 2023) if o not in missing}
 
     sets = ("k0", "k0d") if doubled else ("k0",)
     return {"manifest": hashlib.sha256(b"made up").hexdigest(), "fits": fits,
