@@ -17,5 +17,17 @@ The manifest is the output of this command, run inside the output folder:
 find . -type f ! -name .lock ! -name manifest.sha256 -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256
 ```
 
-The scorers refuse any set of draws whose manifest is not listed here. If the registered Monte Carlo
-check calls for doubled draws, their manifest is added here before they are scored.
+The scorers refuse any set of draws whose manifest is not listed here.
+
+## Doubled draws
+
+The registered Monte Carlo check called for doubled draws. On 23 December 2026 (UTC),
+`scripts/fit_arms.py --doubled` added them to the same run at the same commit, before anyone scored them.
+We had deleted the base run's uniforms and combinations to save disk space. We rebuilt them first, and
+the rebuilt folder gave the manifest above. The doubled run changes none of the base run's files except
+the index, which now covers both sets.
+
+| File | What it is | SHA-256 |
+|---|---|---|
+| `manifest.sha256` | The same command's output after the doubled run: 17,719 files, 4,160 of them new. | `05eb6181632a5d321e7685f97212b2acb205a4084804e56bc3be4058914b4ba4` |
+| `arms.json` | The index of all 8,202 sealed records. | `0f77aebfc1bc03753ca59e5998ba0ed438c72063c6f5b2ad5b86374b7dc7370f` |
